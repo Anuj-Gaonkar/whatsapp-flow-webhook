@@ -110,10 +110,21 @@ need the full real-phone path: `/api/flows/trigger` → an actual WhatsApp conve
 | `rsa-private-key-path` | `WA_RSA_PRIVATE_KEY_PATH` | Defaults to `keys/private_plain.pem`; PKCS8 PEM |
 | `rsa-private-key-passphrase` | `WA_RSA_PRIVATE_KEY_PASSPHRASE` | Only if the key above is `-----BEGIN ENCRYPTED PRIVATE KEY-----` and AES-encrypted — see caveat below |
 | `flow-id` | `WA_FLOW_ID` | The published/testable Flow's ID |
+| `flow-encryption-enabled` | `WA_FLOW_ENCRYPTION_ENABLED` | Defaults to `true`. See caveat below |
 
 Set these as real environment variables (IntelliJ Run Configuration → Environment variables, or
 your shell) — never put real values in `application.yaml` or commit them. `.gitignore` already
 excludes `keys/`, `application-local.yaml`, and `*.env`.
+
+**`flow-encryption-enabled` caveat:** this is a dev/integration escape hatch, not part of Meta's
+contract. Set to `false` and `/webhook/flow` accepts and returns **plain JSON** instead of the
+RSA/AES envelope, and skips `X-Hub-Signature-256` verification too (tied to the same flag — a
+plaintext request was never signed by Meta in the first place). This exists for the case where
+this service sits behind a middleware that is itself the thing registered with WABA and already
+handles Meta's real encryption/signing before forwarding the (now-decrypted) request here. Never
+set this to `false` for a Flow whose public key is registered directly with Meta — Meta's real
+client will keep sending genuinely encrypted, genuinely signed requests regardless of what this
+flag says, and they'll fail to parse as JSON.
 
 **Passphrase-encrypted key caveat:** `readPrivateKeyFromDisk()` supports
 `-----BEGIN ENCRYPTED PRIVATE KEY-----` PKCS8 keys via `EncryptedPrivateKeyInfo` — but only if

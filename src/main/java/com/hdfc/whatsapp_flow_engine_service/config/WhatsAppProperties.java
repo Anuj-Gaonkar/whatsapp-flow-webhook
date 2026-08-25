@@ -12,6 +12,15 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * (-----BEGIN ENCRYPTED PRIVATE KEY-----) - leave blank for a plain PKCS8 key (what
  * GenerateFlowKeys produces). {@code wabaId} is only used by one-time Flow
  * registration/publishing, not by anything at runtime yet.
+ *
+ * <p>{@code flowEncryptionEnabled} (default true) is a dev/integration escape hatch: when
+ * false, WhatsAppFlowController accepts and returns PLAIN JSON on {@code /webhook/flow} instead
+ * of Meta's encrypted contract, and skips X-Hub-Signature-256 verification too (tied to the same
+ * flag - there's no real Meta signature to check against a request that was never encrypted by
+ * Meta in the first place). Useful when this service sits behind a middleware that is itself the
+ * thing registered with WABA and already handles Meta's encryption/signing on our behalf. Meta's
+ * own Flow client ALWAYS sends genuinely encrypted, genuinely signed requests once a public key
+ * is registered directly against this service - never set this false in that configuration.
  */
 @ConfigurationProperties(prefix = "whatsapp")
 public record WhatsAppProperties(
@@ -23,6 +32,7 @@ public record WhatsAppProperties(
 		String appSecret,
 		String rsaPrivateKeyPath,
 		String rsaPrivateKeyPassphrase,
-		String flowId
+		String flowId,
+		boolean flowEncryptionEnabled
 ) {
 }

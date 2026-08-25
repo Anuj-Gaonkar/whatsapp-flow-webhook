@@ -1,5 +1,6 @@
 package com.hdfc.whatsapp_flow_engine_service.flowapi;
 
+import com.hdfc.whatsapp_flow_engine_service.config.WhatsAppProperties;
 import com.hdfc.whatsapp_flow_engine_service.crypto.FlowDecryptionException;
 import com.hdfc.whatsapp_flow_engine_service.crypto.FlowEncryptionService;
 import com.hdfc.whatsapp_flow_engine_service.engine.FlowEngine;
@@ -7,6 +8,7 @@ import com.hdfc.whatsapp_flow_engine_service.engine.ScreenResponse;
 import com.hdfc.whatsapp_flow_engine_service.security.WhatsAppSignatureVerifier;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import javax.crypto.SecretKey;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -21,8 +23,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * The encrypted WhatsApp Flow data-endpoint - every screen transition in this Flow is
- * data_exchange, so this single POST endpoint decides all routing. Distinct from
+ * The WhatsApp Flow data-endpoint - every screen transition in this Flow is data_exchange, so
+ * this single POST endpoint decides all routing. Distinct from
  * WhatsAppMessagingWebhookController: this is the Flow's own {@code endpoint_uri} (set via
  * PATCH /{flow-id} on the Flow object), not the regular Cloud API messaging webhook.
  *
@@ -30,6 +32,12 @@ import tools.jackson.databind.ObjectMapper;
  * signature verification failure or decryption failure - those are the only two cases that
  * surface as a non-200 HTTP status. Any error once decryption succeeds (unknown action, engine
  * exception, etc.) is encoded inside the encrypted response payload instead.
+ *
+ * <p>{@code whatsapp.flow-encryption-enabled=false} switches this endpoint to a plain-JSON
+ * contract instead (and skips signature verification along with it) - see
+ * {@link WhatsAppProperties} for why/when that's appropriate. That mode is NOT part of Meta's
+ * contract; it exists purely for integrating behind a middleware that already speaks the real
+ * encrypted contract to WABA on our behalf.
  */
 @RestController
 @RequestMapping("/webhook/flow")
@@ -47,33 +55,55 @@ public class WhatsAppFlowController {
 	private final FlowEncryptionService encryptionService;
 	private final FlowEngine flowEngine;
 	private final ObjectMapper objectMapper;
+	private final WhatsAppProperties properties;
 
-	@PostMapping(produces = MediaType.TEXT_PLAIN_VALUE)
+	@PostMapping
 	public ResponseEntity<String> handle(
 			@RequestBody String rawBody,
 			@RequestHeader(value = "X-Hub-Signature-256", required = false) String signature) {
 
-		if (!signatureVerifier.isValid(rawBody, signature)) {
+		boolean encryptionEnabled = properties.flowEncryptionEnabled();
+
+		// Tied to the same flag as encryption: a plaintext request was never signed by Meta in
+		// the first place (either it's a local/dev call, or a middleware in front of us already
+		// validated Meta's real signature before forwarding), so there's nothing to check here.
+		if (encryptionEnabled && !signatureVerifier.isValid(rawBody, signature)) {
 			log.warn("Rejecting Flow data-endpoint request: invalid X-Hub-Signature-256");
 			return ResponseEntity.status(SIGNATURE_INVALID_STATUS).build();
 		}
 
-		FlowEncryptionService.DecryptedRequest decrypted;
-		try {
-			JsonNode envelope = objectMapper.readTree(rawBody);
-			decrypted = encryptionService.decrypt(
-					envelope.path("encrypted_flow_data").asText(),
-					envelope.path("encrypted_aes_key").asText(),
-					envelope.path("initial_vector").asText());
-		} catch (FlowDecryptionException e) {
-			log.error("Failed to decrypt Flow data-endpoint request", e);
-			return ResponseEntity.status(DECRYPTION_FAILED_STATUS).build();
+		JsonNode body;
+		SecretKey aesKey = null;
+		byte[] originalIv = null;
+
+		if (encryptionEnabled) {
+			FlowEncryptionService.DecryptedRequest decrypted;
+			try {
+				JsonNode envelope = objectMapper.readTree(rawBody);
+				decrypted = encryptionService.decrypt(
+						envelope.path("encrypted_flow_data").asText(),
+						envelope.path("encrypted_aes_key").asText(),
+						envelope.path("initial_vector").asText());
+			} catch (FlowDecryptionException e) {
+				log.error("Failed to decrypt Flow data-endpoint request", e);
+				return ResponseEntity.status(DECRYPTION_FAILED_STATUS).build();
+			}
+			body = decrypted.body();
+			aesKey = decrypted.aesKey();
+			originalIv = decrypted.originalIv();
+		} else {
+			try {
+				body = objectMapper.readTree(rawBody);
+			} catch (Exception e) {
+				log.error("Failed to parse plaintext Flow data-endpoint request", e);
+				return ResponseEntity.status(DECRYPTION_FAILED_STATUS).build();
+			}
 		}
 
-		JsonNode body = decrypted.body();
 		String action = body.path("action").asText(null);
 		String flowToken = body.path("flow_token").asText(null);
-		log.info("Flow data-endpoint request (decrypted): action={} flowToken={} body={}", action, flowToken, body);
+		log.info("Flow data-endpoint request ({}): action={} flowToken={} body={}",
+				encryptionEnabled ? "decrypted" : "plaintext", action, flowToken, body);
 
 		Map<String, Object> responsePayload;
 		try {
@@ -81,14 +111,24 @@ public class WhatsAppFlowController {
 		} catch (Exception e) {
 			// Per Meta's contract: a processing error is encoded INSIDE the encrypted payload,
 			// never as an HTTP error status - only signature/decryption failures get one of those.
+			// Same rule applies in plaintext mode for consistency between the two.
 			log.error("Error handling Flow action={} flowToken={}", action, flowToken, e);
 			responsePayload = Map.of("data", Map.of("error_message", "Something went wrong. Please try again."));
 		}
-		log.info("Flow data-endpoint response (before encryption): action={} flowToken={} payload={}",
-				action, flowToken, responsePayload);
+		log.info("Flow data-endpoint response ({}): action={} flowToken={} payload={}",
+				encryptionEnabled ? "before encryption" : "plaintext", action, flowToken, responsePayload);
 
-		String encryptedResponse = encryptionService.encrypt(responsePayload, decrypted.aesKey(), decrypted.originalIv());
-		return ResponseEntity.ok(encryptedResponse);
+		if (encryptionEnabled) {
+			String encryptedResponse = encryptionService.encrypt(responsePayload, aesKey, originalIv);
+			return ResponseEntity.ok().contentType(MediaType.TEXT_PLAIN).body(encryptedResponse);
+		}
+		try {
+			return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON)
+					.body(objectMapper.writeValueAsString(responsePayload));
+		} catch (Exception e) {
+			log.error("Failed to serialize plaintext Flow data-endpoint response", e);
+			return ResponseEntity.internalServerError().build();
+		}
 	}
 
 	private Map<String, Object> dispatch(String action, String flowToken, JsonNode body) {
