@@ -148,7 +148,15 @@
           { "type": "TextHeading", "text": "Thank you!" },
           {
             "type": "TextBody",
-            "text": "Please fund your account by clicking on the below secured link. This will help you avoid AMB non-maintenance charges.\n\n${data.payment_link}"
+            "text": "Please fund your account by clicking on the below secured link. This will help you avoid AMB non-maintenance charges."
+          },
+          {
+            "type": "EmbeddedLink",
+            "text": "Fund my account securely",
+            "on-click-action": {
+              "name": "open_url",
+              "url": "${data.payment_link}"
+            }
           },
           {
             "type": "Footer",
