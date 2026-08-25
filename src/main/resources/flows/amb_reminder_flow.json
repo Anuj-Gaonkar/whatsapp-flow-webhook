@@ -1,0 +1,259 @@
+{
+  "data_api_version": "3.0",
+  "version": "7.3",
+  "routing_model": {
+    "WELCOME_SCREEN": ["AMB_REASON_SCREEN"],
+    "AMB_REASON_SCREEN": [
+      "FUND_NOW_SCREEN",
+      "FUNDS_SHORTLY_SCREEN",
+      "CASH_FLOW_SCREEN",
+      "UNAWARE_SCREEN",
+      "INACTIVE_SCREEN"
+    ],
+    "FUND_NOW_SCREEN": [],
+    "FUNDS_SHORTLY_SCREEN": [],
+    "CASH_FLOW_SCREEN": [],
+    "UNAWARE_SCREEN": [],
+    "INACTIVE_SCREEN": []
+  },
+  "screens": [
+    {
+      "id": "WELCOME_SCREEN",
+      "title": "AMB Reminder",
+      "terminal": false,
+      "data": {},
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextBody",
+            "text": "Welcome to HDFC\nHello, you are on the HDFC Bank WhatsApp Chat.\nWe need to share some urgent and important information about AMB maintenance in your Savings Account.\nYour balance maintenance in your saving account is currently low.\nTo help you continue enjoying all account benefits and avoid AMB non-maintenance charges in future, please let us know how you'd like to proceed."
+          },
+          {
+            "type": "Footer",
+            "label": "Continue",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {}
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AMB_REASON_SCREEN",
+      "title": "Select a Reason",
+      "terminal": false,
+      "data": {},
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "NavigationList",
+            "name": "amb_reason",
+            "list-items": [
+              {
+                "id": "fund_now",
+                "main-content": {
+                  "title": "Fund my account now",
+                  "description": "Get a top-up link"
+                },
+                "on-click-action": {
+                  "name": "data_exchange",
+                  "payload": { "amb_reason": "fund_now" }
+                }
+              },
+              {
+                "id": "funds_shortly",
+                "main-content": {
+                  "title": "I expect funds shortly",
+                  "description": "Funds arriving soon"
+                },
+                "on-click-action": {
+                  "name": "data_exchange",
+                  "payload": { "amb_reason": "funds_shortly" }
+                }
+              },
+              {
+                "id": "cash_flow_constraint",
+                "main-content": {
+                  "title": "Cash flow constraint",
+                  "description": "Need more time"
+                },
+                "on-click-action": {
+                  "name": "data_exchange",
+                  "payload": { "amb_reason": "cash_flow_constraint" }
+                }
+              },
+              {
+                "id": "unaware_requirement",
+                "main-content": {
+                  "title": "I wasn't aware of this",
+                  "description": "Didn't know about it"
+                },
+                "on-click-action": {
+                  "name": "data_exchange",
+                  "payload": { "amb_reason": "unaware_requirement" }
+                }
+              },
+              {
+                "id": "inactive_account",
+                "main-content": {
+                  "title": "This account is inactive",
+                  "description": "Not in active use"
+                },
+                "on-click-action": {
+                  "name": "data_exchange",
+                  "payload": { "amb_reason": "inactive_account" }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "FUND_NOW_SCREEN",
+      "title": "Fund Your Account",
+      "terminal": true,
+      "success": true,
+      "data": {
+        "amb_reason": { "type": "string", "__example__": "fund_now" }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          { "type": "TextHeading", "text": "Thank you!" },
+          {
+            "type": "TextBody",
+            "text": "Please fund your account using the secure link below. This will help you avoid AMB non-maintenance charges."
+          },
+          {
+            "type": "EmbeddedLink",
+            "text": "Fund my account securely",
+            "on-click-action": {
+              "name": "open_url",
+              "url": "https://www.hdfcbank.com/personal/save/accounts/fund-account"
+            }
+          },
+          {
+            "type": "Footer",
+            "label": "Done",
+            "on-click-action": {
+              "name": "complete",
+              "payload": { "amb_reason": "${data.amb_reason}" }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "FUNDS_SHORTLY_SCREEN",
+      "title": "Funds Expected",
+      "terminal": true,
+      "success": true,
+      "data": {
+        "amb_reason": { "type": "string", "__example__": "funds_shortly" }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          { "type": "TextHeading", "text": "You're all set" },
+          {
+            "type": "TextBody",
+            "text": "Thanks for letting us know. We'll check back with you soon to make sure your balance is maintained."
+          },
+          {
+            "type": "Footer",
+            "label": "Done",
+            "on-click-action": {
+              "name": "complete",
+              "payload": { "amb_reason": "${data.amb_reason}" }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "CASH_FLOW_SCREEN",
+      "title": "We Understand",
+      "terminal": true,
+      "success": true,
+      "data": {
+        "amb_reason": { "type": "string", "__example__": "cash_flow_constraint" }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          { "type": "TextHeading", "text": "We understand" },
+          {
+            "type": "TextBody",
+            "text": "Thank you for sharing this with us. Our team will reach out to discuss options that may help ease your account maintenance requirements."
+          },
+          {
+            "type": "Footer",
+            "label": "Done",
+            "on-click-action": {
+              "name": "complete",
+              "payload": { "amb_reason": "${data.amb_reason}" }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "UNAWARE_SCREEN",
+      "title": "About AMB",
+      "terminal": true,
+      "success": true,
+      "data": {
+        "amb_reason": { "type": "string", "__example__": "unaware_requirement" }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          { "type": "TextHeading", "text": "Here's a quick overview" },
+          {
+            "type": "TextBody",
+            "text": "Average Monthly Balance (AMB) is the minimum balance your savings account must maintain each month to avoid a non-maintenance charge. Maintaining it helps you continue enjoying all account benefits without extra fees."
+          },
+          {
+            "type": "Footer",
+            "label": "Done",
+            "on-click-action": {
+              "name": "complete",
+              "payload": { "amb_reason": "${data.amb_reason}" }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "INACTIVE_SCREEN",
+      "title": "Account Status",
+      "terminal": true,
+      "success": true,
+      "data": {
+        "amb_reason": { "type": "string", "__example__": "inactive_account" }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          { "type": "TextHeading", "text": "Thanks for letting us know" },
+          {
+            "type": "TextBody",
+            "text": "Since this account isn't in active use, our team will review it and reach out with options, including closure if that's what you'd prefer."
+          },
+          {
+            "type": "Footer",
+            "label": "Done",
+            "on-click-action": {
+              "name": "complete",
+              "payload": { "amb_reason": "${data.amb_reason}" }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

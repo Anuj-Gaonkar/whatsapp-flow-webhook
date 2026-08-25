@@ -1,0 +1,51 @@
+spring:
+  application:
+    name: whatsapp-flow-engine-service
+  # Same Postgres instance chat-bot-service and Flow-Service already use (docker-compose
+  # container chat-bot-service-v2-postgres, host port 5434, db "chatbot") - this service gets
+  # its own schema inside it ("flow_engine"), not its own instance/database. No tables are
+  # shared with workflow_* (chat-bot-service) or flow_session/flow_step_event (Flow-Service).
+  datasource:
+    url: jdbc:postgresql://localhost:5434/chatbot?currentSchema=flow_engine&stringtype=unspecified
+    username: chatbot
+    password: chatbot
+  jpa:
+    hibernate:
+      ddl-auto: update
+#    show-sql: true
+    properties:
+      hibernate:
+#        format_sql: true
+        default_schema: flow_engine
+        # Lets ddl-auto:update issue "CREATE SCHEMA IF NOT EXISTS flow_engine" itself on first
+        # boot, same as how Flow-Service/chat-bot-service let ddl-auto create their tables -
+        # no manual migration needed to stand the schema up.
+        hbm2ddl:
+          create_namespaces: true
+
+# Distinct from chat-bot-service and Flow-Service, both of which default to 8080 - lets all
+# three run side by side locally without a port clash.
+server:
+  port: 8081
+
+whatsapp:
+  cloud-api-base-url: https://graph.facebook.com/v20.0
+  waba-id: ${WA_WABA_ID:}
+  phone-number-id: ${WA_PHONE_NUMBER_ID:}
+  access-token: ${WA_ACCESS_TOKEN:}
+  verify-token: ${WA_VERIFY_TOKEN:}
+  # App secret - HMAC-SHA256 key for verifying X-Hub-Signature-256 on both the plain webhook and
+  # the encrypted Flow data-endpoint (Meta signs the raw body on every request to a registered
+  # endpoint URI, not just the classic messaging webhook).
+  app-secret: ${WA_APP_SECRET:}
+  # PKCS8 PEM path - the RSA private key whose public half is registered with Meta via
+  # POST /{phone-number-id}/whatsapp_business_encryption. Never commit the key itself; keep it
+  # under a gitignored keys/ directory, same convention as Flow-Service's deferred plan.
+  rsa-private-key-path: ${WA_RSA_PRIVATE_KEY_PATH:keys/private_plain.pem}
+  # Only needed if the private key above is passphrase-encrypted
+  # (-----BEGIN ENCRYPTED PRIVATE KEY-----, e.g. produced by "openssl genrsa -des3"). Leave blank
+  # for a plain, unencrypted PKCS8 key (what GenerateFlowKeys produces, and what
+  # keys/private_plain.pem is - it was pre-decrypted once via `openssl pkey` specifically so no
+  # passphrase needs to live in this tracked file).
+  rsa-private-key-passphrase: ${WA_RSA_PRIVATE_KEY_PASSPHRASE:}
+  flow-id: ${WA_FLOW_ID:}
