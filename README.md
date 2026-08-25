@@ -101,17 +101,19 @@ landing on an ack. See `AMB_V2_FLOW_PLAN.md` for the full screen-by-screen desig
   node with a direct, depth-independent screen_id lookup — instead of v1's single-hop
   `amb_reason`-keyed match, which can't generalize past one level. v1's payloads never carry this
   field, so v1 falls straight through to its original, unchanged logic.
-- **INIT resolves the entry screen from the request itself**: `WhatsAppFlowController` reads
-  `screen` off the INIT request body (same as it already does for `data_exchange`/`BACK`) instead
-  of hardcoding `"WELCOME_SCREEN"` — that hardcoding used to make v2's INIT silently render v1's
-  entry screen, since both Flows can share the same `/webhook/flow` endpoint. Falls back to
-  `WELCOME_SCREEN` only if `screen` is genuinely absent/blank.
+- **v1 and v2 need two different `endpoint_uri`s** — `/webhook/flow` (v1) and
+  `/webhook/flow/v2` (v2), both on `WhatsAppFlowController`. A real Meta INIT request does **not**
+  carry a `screen` field (only `data_exchange`/`BACK` do, confirmed by WhatsApp Manager's Test UI
+  rejecting a screen id absent from that Flow's routing_model when this was previously resolved
+  from the body instead), so there is no way to tell v1 and v2 INITs apart from the request
+  content alone — the **path** is what disambiguates which entry screen (`WELCOME_SCREEN` vs
+  `FULL_WELCOME_SCREEN`) an INIT resolves to. Trying to share one `endpoint_uri` between them
+  will render the wrong Flow's entry screen.
 - **Triggering v2**: `POST /api/flows/trigger-v2` (see [API endpoints](#api-endpoints)) — needs
   its own `WA_FLOW_ID_V2`, a genuinely separate Flow object created/published in WhatsApp Manager
-  against `amb_reminder_flow_v2.json`. The encryption keypair and `app-secret` are shared as-is
-  (Meta registers those per phone number, not per Flow); the same `/webhook/flow` `endpoint_uri`
-  can serve both Flows, since routing is keyed off `flow_token`/`screen_id` in our own DB, not off
-  which Flow Meta thinks it's calling.
+  against `amb_reminder_flow_v2.json`, with its `endpoint_uri` set to `.../webhook/flow/v2` (not
+  the same URL as v1). The encryption keypair and `app-secret` are shared as-is (Meta registers
+  those per phone number, not per Flow).
 - **Accepted simplification**: `FULL_FUNDS_TIMING_SCREEN` and `FULL_CALLBACK_CONFIRM_SCREEN` are
   each reachable from two different parent screens, but `back_target_node_id` is a single static
   value (same simplification v1 already made) — each just picks one fixed back target.
@@ -187,7 +189,8 @@ App starts on `:8081` (deliberately different from `chat-bot-service`/`Flow-Serv
 
 | Endpoint | Purpose |
 |---|---|
-| `POST /webhook/flow` | Encrypted Flow data-endpoint (Meta calls this) |
+| `POST /webhook/flow` | Encrypted Flow data-endpoint for **v1** (Meta calls this) |
+| `POST /webhook/flow/v2` | Same, for **v2** — a distinct `endpoint_uri` registered against the separate v2 Flow object |
 | `GET` / `POST /webhook` | Classic messaging webhook — verification handshake + `nfm_reply` completion (Meta calls this) |
 | `POST /api/flows/trigger` | `{"to": "<E.164>"}` → sends the v1 Flow message, mints `flow_token` |
 | `POST /api/flows/trigger-v2` | Same body, sends the v2 (full in-depth) Flow instead — needs `WA_FLOW_ID_V2` |

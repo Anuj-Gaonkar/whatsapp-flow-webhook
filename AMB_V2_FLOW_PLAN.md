@@ -126,9 +126,8 @@ not per Flow).
 ## What the user still has to do in Meta (outside this codebase)
 
 Create a **second** Flow object in WhatsApp Manager, upload `amb_reminder_flow_v2.json`, publish
-it, copy its Flow ID into `WA_FLOW_ID_V2`. Same `endpoint_uri` (`/webhook/flow`) can be reused —
-routing is entirely driven by `flow_token`/`screen_id`, not by which Flow Meta thinks it's
-calling from.
+it, copy its Flow ID into `WA_FLOW_ID_V2`, and set its `endpoint_uri` to
+`.../webhook/flow/v2` — **not** the same URL as v1 (see "A second real bug" below for why).
 
 ## Tests
 
@@ -143,15 +142,24 @@ calling from.
 
 Full suite: 30 tests, all passing.
 
-## A real bug found testing v2 in WhatsApp Manager
+## Two real bugs found testing v2 in WhatsApp Manager
 
-Previewing/triggering v2 rendered v1's `WELCOME_SCREEN` instead of `FULL_WELCOME_SCREEN`.
-Root cause: `WhatsAppFlowController.dispatch()`'s `INIT` case hardcoded `"WELCOME_SCREEN"` as the
-entry screen id passed to `FlowEngine.init()` - a leftover from when only v1 existed. Since both
-Flows can share the same physical `/webhook/flow` endpoint, ANY Flow's INIT resolved to v1's
-entry screen. Fixed by reading `screen` off the INIT request body instead - exactly how
-`data_exchange`/`BACK` already worked, which is what confirmed Meta's INIT request carries that
-field too. Falls back to `WELCOME_SCREEN` only if `screen` is genuinely absent/blank.
+**First attempt (wrong):** previewing/triggering v2 rendered v1's `WELCOME_SCREEN` instead of
+`FULL_WELCOME_SCREEN`. Root cause: `WhatsAppFlowController.dispatch()`'s `INIT` case hardcoded
+`"WELCOME_SCREEN"` as the entry screen id - a leftover from when only v1 existed, and both Flows
+shared the same physical `/webhook/flow` endpoint. First fix attempt: read `screen` off the INIT
+request body instead, mirroring how `data_exchange`/`BACK` already work.
+
+**Second attempt (the actual fix):** that first fix was itself wrong - WhatsApp Manager's Test UI
+came back with `The screen [WELCOME_SCREEN] that was provided with response does not exist in
+Flow routing model`, proving a real Meta INIT request does **not** carry `screen` at all (only
+`data_exchange`/`BACK` do, once a screen is already established) - so it fell straight through to
+the same hardcoded default regardless. There is no reliable signal in the INIT request itself to
+tell v1 and v2 apart. The real fix: split into two routes on `WhatsAppFlowController` -
+`POST /webhook/flow` (v1, defaults to `WELCOME_SCREEN`) and `POST /webhook/flow/v2` (v2, defaults
+to `FULL_WELCOME_SCREEN`) - so the **path** disambiguates, matching how Meta's `endpoint_uri` is
+genuinely registered per-Flow, not shared. A body-provided `screen` is still honored if present
+(harmless), but the per-route default is what actually matters.
 
 ## A dev-DB gotcha hit along the way
 

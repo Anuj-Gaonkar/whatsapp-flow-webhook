@@ -22,9 +22,17 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * The encrypted WhatsApp Flow data-endpoint - every screen transition in this Flow is
- * data_exchange, so this single POST endpoint decides all routing. Distinct from
- * WhatsAppMessagingWebhookController: this is the Flow's own {@code endpoint_uri} (set via
+ * data_exchange, so this endpoint decides all routing. Distinct from
+ * WhatsAppMessagingWebhookController: this is a Flow's own {@code endpoint_uri} (set via
  * PATCH /{flow-id} on the Flow object), not the regular Cloud API messaging webhook.
+ *
+ * <p>Serves both v1 ({@code POST /webhook/flow}) and v2 ({@code POST /webhook/flow/v2}) - two
+ * distinct paths, not one shared one. A real Meta INIT request does NOT carry a "screen" field
+ * (unlike data_exchange/BACK, confirmed by WhatsApp Manager's own Test UI rejecting a screen id
+ * that isn't in that Flow's routing_model when it was previously assumed to), so there is no way
+ * to tell v1 and v2 INITs apart from the request body alone - the two Flow objects must be
+ * registered with two different {@code endpoint_uri}s, and the path itself is what disambiguates
+ * which entry screen an INIT resolves to.
  *
  * <p>Per Meta's contract: this always returns HTTP 200 with an encrypted body, EXCEPT for
  * signature verification failure or decryption failure - those are the only two cases that
@@ -43,6 +51,9 @@ public class WhatsAppFlowController {
 	private static final int SIGNATURE_INVALID_STATUS = 432;
 	private static final int DECRYPTION_FAILED_STATUS = 421;
 
+	private static final String ENTRY_SCREEN_ID_V1 = "WELCOME_SCREEN";
+	private static final String ENTRY_SCREEN_ID_V2 = "FULL_WELCOME_SCREEN";
+
 	private final WhatsAppSignatureVerifier signatureVerifier;
 	private final FlowEncryptionService encryptionService;
 	private final FlowEngine flowEngine;
@@ -52,7 +63,17 @@ public class WhatsAppFlowController {
 	public ResponseEntity<String> handle(
 			@RequestBody String rawBody,
 			@RequestHeader(value = "X-Hub-Signature-256", required = false) String signature) {
+		return process(rawBody, signature, ENTRY_SCREEN_ID_V1);
+	}
 
+	@PostMapping(value = "/v2", produces = MediaType.TEXT_PLAIN_VALUE)
+	public ResponseEntity<String> handleV2(
+			@RequestBody String rawBody,
+			@RequestHeader(value = "X-Hub-Signature-256", required = false) String signature) {
+		return process(rawBody, signature, ENTRY_SCREEN_ID_V2);
+	}
+
+	private ResponseEntity<String> process(String rawBody, String signature, String entryScreenId) {
 		if (!signatureVerifier.isValid(rawBody, signature)) {
 			log.warn("Rejecting Flow data-endpoint request: invalid X-Hub-Signature-256");
 			return ResponseEntity.status(SIGNATURE_INVALID_STATUS).build();
@@ -77,7 +98,7 @@ public class WhatsAppFlowController {
 
 		Map<String, Object> responsePayload;
 		try {
-			responsePayload = dispatch(action, flowToken, body);
+			responsePayload = dispatch(action, flowToken, body, entryScreenId);
 		} catch (Exception e) {
 			// Per Meta's contract: a processing error is encoded INSIDE the encrypted payload,
 			// never as an HTTP error status - only signature/decryption failures get one of those.
@@ -91,21 +112,16 @@ public class WhatsAppFlowController {
 		return ResponseEntity.ok(encryptedResponse);
 	}
 
-	// Fallback only - a real INIT request always carries "screen" (see below), but nothing else
-	// (WhatsApp Manager's Preview tool, an older captured request, etc.) is guaranteed to.
-	private static final String DEFAULT_ENTRY_SCREEN_ID = "WELCOME_SCREEN";
-
-	private Map<String, Object> dispatch(String action, String flowToken, JsonNode body) {
+	private Map<String, Object> dispatch(String action, String flowToken, JsonNode body, String entryScreenId) {
 		return switch (action) {
 			case "ping" -> Map.of("data", flowEngine.ping());
-			// Meta's INIT request carries "screen" too, not just data_exchange/BACK - it's how the
-			// client says which screen it expects to render first (derived from whichever Flow's
-			// routing_model/flow_action_payload the trigger used). This used to be hardcoded to
-			// "WELCOME_SCREEN", which silently rendered v1's entry screen even when v2 (or any
-			// other Flow sharing this endpoint) triggered the INIT - reading it from the request
-			// instead makes this endpoint correctly flow-agnostic.
+			// INIT never carries "screen" in practice (only data_exchange/BACK do, once a screen
+			// is already established) - the entry screen is instead fixed per-route (see
+			// handle()/handleV2() above), which is what actually disambiguates v1 from v2. A
+			// body-provided "screen" is still honored if present (harmless, and costs nothing),
+			// but the per-route default is what matters and is what's actually correct now.
 			case "INIT" -> toResponsePayload(flowEngine.init(flowToken, body.path("data").path("wa_id").asText(null),
-					entryScreenIdOrDefault(body)));
+					entryScreenIdOrDefault(body, entryScreenId)));
 			case "data_exchange" -> toResponsePayload(flowEngine.dataExchange(
 					flowToken, body.path("screen").asText(null), toMap(body.path("data"))));
 			case "BACK" -> toResponsePayload(flowEngine.back(flowToken, body.path("screen").asText(null)));
@@ -113,9 +129,9 @@ public class WhatsAppFlowController {
 		};
 	}
 
-	private String entryScreenIdOrDefault(JsonNode body) {
+	private String entryScreenIdOrDefault(JsonNode body, String defaultEntryScreenId) {
 		String screenId = body.path("screen").asText(null);
-		return (screenId == null || screenId.isBlank()) ? DEFAULT_ENTRY_SCREEN_ID : screenId;
+		return (screenId == null || screenId.isBlank()) ? defaultEntryScreenId : screenId;
 	}
 
 	private Map<String, Object> toResponsePayload(ScreenResponse response) {

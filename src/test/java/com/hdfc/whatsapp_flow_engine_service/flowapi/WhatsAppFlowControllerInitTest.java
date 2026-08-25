@@ -33,13 +33,16 @@ import org.springframework.test.web.servlet.MvcResult;
 
 /**
  * Covers the exact bug this test class exists to prevent regressing: {@code
- * WhatsAppFlowController.dispatch()}'s INIT case used to hardcode {@code "WELCOME_SCREEN"} (v1's
- * entry screen) regardless of which Flow's INIT actually arrived - so triggering/previewing v2
- * silently rendered v1's welcome screen instead. Fixed by reading "screen" from the request body
- * (already how data_exchange/BACK work) instead of hardcoding it. Exercised at the controller
- * layer (not just FlowEngine directly) since the bug lived specifically in how the controller
- * parsed the request, not in the engine itself - both entry screens are already proven reachable
- * via FlowEngine directly in FlowEngineTest/FlowEngineV2Test.
+ * WhatsAppFlowController} used to hardcode {@code "WELCOME_SCREEN"} (v1's entry screen) for
+ * EVERY Flow's INIT, since v1 and v2 shared one endpoint. A first fix (reading "screen" from the
+ * request body, like data_exchange/BACK do) turned out to be wrong too - WhatsApp Manager's own
+ * Test UI proved a real INIT request does NOT carry "screen" at all, so it fell through to the
+ * same wrong hardcoded default regardless. The actual fix: v1 and v2 are two distinct paths
+ * ({@code /webhook/flow} vs {@code /webhook/flow/v2}), each with its own correct default entry
+ * screen - these tests deliberately send NO "screen" field, matching what a real INIT looks like,
+ * and assert the PATH alone determines which entry screen comes back. Exercised at the
+ * controller layer (not just FlowEngine directly) since the bug lived specifically in how the
+ * controller resolved the entry screen, not in the engine itself.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -69,25 +72,28 @@ class WhatsAppFlowControllerInitTest {
 	private MockMvc mockMvc;
 
 	@Test
-	void initWithScreenFullWelcomeScreenRendersV2NotV1() throws Exception {
-		String responseJson = postInit("FULL_WELCOME_SCREEN");
+	void initOnTheV2PathRendersFullWelcomeScreenWithNoScreenFieldInTheRequestAtAll() throws Exception {
+		String responseJson = postInit("/webhook/flow/v2");
 		assertTrue(responseJson.contains("FULL_WELCOME_SCREEN"),
-				"INIT carrying screen=FULL_WELCOME_SCREEN must render v2's entry screen, not v1's");
+				"INIT on the v2 path must render v2's entry screen even with no \"screen\" in the request");
 	}
 
 	@Test
-	void initWithScreenWelcomeScreenStillRendersV1() throws Exception {
-		String responseJson = postInit("WELCOME_SCREEN");
+	void initOnTheV1PathStillRendersWelcomeScreenWithNoScreenFieldInTheRequest() throws Exception {
+		String responseJson = postInit("/webhook/flow");
 		assertTrue(responseJson.contains("\"WELCOME_SCREEN\""),
-				"INIT carrying screen=WELCOME_SCREEN must still render v1's entry screen");
+				"INIT on the v1 path must still render v1's entry screen");
 	}
 
-	private String postInit(String requestedScreenId) throws Exception {
+	// Deliberately no "screen" field - a real Meta INIT request doesn't carry one (confirmed by
+	// WhatsApp Manager's Test UI rejecting a screen id absent from that Flow's routing_model when
+	// this used to be resolved from a body field instead of the request path).
+	private String postInit(String path) throws Exception {
 		SecretKey aesKey = randomAesKey();
 		byte[] iv = randomIv();
 
-		String requestJson = "{\"version\":\"3.0\",\"action\":\"INIT\",\"screen\":\"" + requestedScreenId
-				+ "\",\"flow_token\":\"" + "TEST-INIT-" + UUID.randomUUID() + "\",\"data\":{}}";
+		String requestJson = "{\"version\":\"3.0\",\"action\":\"INIT\",\"flow_token\":\"" + "TEST-INIT-"
+				+ UUID.randomUUID() + "\",\"data\":{}}";
 		byte[] encryptedFlowData = aesEncrypt(requestJson.getBytes(StandardCharsets.UTF_8), aesKey, iv);
 		byte[] encryptedAesKey = rsaWrap(aesKey.getEncoded());
 
@@ -96,7 +102,7 @@ class WhatsAppFlowControllerInitTest {
 				+ "\"encrypted_aes_key\":\"" + b64(encryptedAesKey) + "\","
 				+ "\"initial_vector\":\"" + b64(iv) + "\"}";
 
-		MvcResult result = mockMvc.perform(post("/webhook/flow")
+		MvcResult result = mockMvc.perform(post(path)
 						.contentType(MediaType.APPLICATION_JSON)
 						.header("X-Hub-Signature-256", "sha256=" + hmacHex(envelope))
 						.content(envelope))
