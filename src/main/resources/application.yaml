@@ -49,3 +49,7 @@ whatsapp:
   # passphrase needs to live in this tracked file).
   rsa-private-key-passphrase: ${WA_RSA_PRIVATE_KEY_PASSPHRASE:}
   flow-id: ${WA_FLOW_ID:}
+  # Separate Meta Flow object for the full in-depth journey (amb_reminder_flow_v2.json) - a
+  # genuinely different Flow, not a variant of flow-id. Create/publish it separately in WhatsApp
+  # Manager, then set this. Triggered via POST /api/flows/trigger-v2, not /trigger.
+  flow-id-v2: ${WA_FLOW_ID_V2:}

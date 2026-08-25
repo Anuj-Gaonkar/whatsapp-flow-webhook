@@ -50,4 +50,12 @@ public class FlowNode {
 	// levels deep. Revisit if a deeper flow needs real backward traversal.
 	@Column(name = "back_target_node_id")
 	private Long backTargetNodeId;
+
+	// Null on every v1 node. Set on a handful of v2 nodes that simulate a backend call before
+	// their data is rendered (e.g. GENERATE_FUND_LINK, SCHEDULE_FUNDS_REMINDER) - matches
+	// chat-bot-service's workflow_node.node_type=ACTION concept, but modeled as a marker on the
+	// SCREEN/TERMINAL node it feeds rather than its own node/NodeType, since it's never its own
+	// screen - see FlowEngine.applySimulatedAction.
+	@Column(name = "action_code", length = 50)
+	private String actionCode;
 }

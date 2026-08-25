@@ -32,11 +32,13 @@ public class WhatsAppClient {
 	}
 
 	/**
-	 * Sends the AMB Reminder Flow to {@code to}, entering at WELCOME_SCREEN. flowToken is
-	 * embedded so every subsequent data-endpoint call and the eventual completion webhook can
-	 * be correlated back to this send.
+	 * Sends a Flow to {@code to}, entering at {@code entryScreenId} of the Meta Flow object
+	 * identified by {@code metaFlowId}. flowToken is embedded so every subsequent data-endpoint
+	 * call and the eventual completion webhook can be correlated back to this send. Parameterized
+	 * (rather than hardcoded to v1's WELCOME_SCREEN/flow-id) so the same client sends both the v1
+	 * and v2 Flows - see FlowMessageSenderService.
 	 */
-	public Map<String, Object> sendFlow(String to, String flowToken) {
+	public Map<String, Object> sendFlow(String to, String flowToken, String metaFlowId, String entryScreenId) {
 		Map<String, Object> body = Map.of(
 				"messaging_product", "whatsapp",
 				"to", to,
@@ -49,13 +51,13 @@ public class WhatsAppClient {
 								"parameters", Map.of(
 										"flow_message_version", "3",
 										"flow_token", flowToken,
-										"flow_id", properties.flowId(),
+										"flow_id", metaFlowId,
 										"flow_cta", "Review AMB",
 										"flow_action", "navigate",
 										// "data" round-trips back to us verbatim on Meta's INIT call (the data
 								// endpoint's very first request never carries a phone number on its own) -
 								// this is how FlowEngine.init() knows which customer opened the Flow.
-								"flow_action_payload", Map.of("screen", "WELCOME_SCREEN", "data", Map.of("wa_id", to))
+								"flow_action_payload", Map.of("screen", entryScreenId, "data", Map.of("wa_id", to))
 								)
 						)
 				)

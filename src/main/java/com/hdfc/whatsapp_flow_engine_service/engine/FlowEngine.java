@@ -11,10 +11,12 @@ import com.hdfc.whatsapp_flow_engine_service.repository.FlowNodeRepository;
 import com.hdfc.whatsapp_flow_engine_service.repository.FlowSessionRepository;
 import com.hdfc.whatsapp_flow_engine_service.repository.FlowTransitionRepository;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -37,6 +39,17 @@ public class FlowEngine {
 	// customer, just exercising the flow's screens. Rather than relax the NOT NULL constraint
 	// for every real session, fall back to this placeholder only when no wa_id is available.
 	private static final String UNKNOWN_WA_ID_PLACEHOLDER = "UNKNOWN";
+
+	// v2-only action_code values - see FlowNode.actionCode and applySimulatedAction below.
+	private static final String ACTION_GENERATE_FUND_LINK = "GENERATE_FUND_LINK";
+	private static final String ACTION_SCHEDULE_FUNDS_REMINDER = "SCHEDULE_FUNDS_REMINDER";
+	private static final String ACTION_ROUTE_TO_EXECUTIVE = "ROUTE_TO_EXECUTIVE";
+	private static final String ACTION_CONVERT_SALARY_ACCOUNT = "CONVERT_SALARY_ACCOUNT";
+	private static final String ACTION_LOG_CALLBACK_REQUEST = "LOG_CALLBACK_REQUEST";
+
+	// v2-only: the field name the FUNDS_TIMING screen submits (see amb_reminder_flow_v2.json),
+	// read back here to compute a reminder_date once SCHEDULE_FUNDS_REMINDER fires.
+	private static final String FUNDS_TIMING_OPTION_FIELD = "funds_timing_option";
 
 	private final FlowNodeRepository flowNodeRepository;
 	private final FlowTransitionRepository flowTransitionRepository;
@@ -104,6 +117,9 @@ public class FlowEngine {
 						"No transition matched for screen " + screenId + " with payload " + formData));
 
 		FlowNode next = loadNodeById(transition.getToNodeId());
+		if (next.getActionCode() != null) {
+			applySimulatedAction(next.getActionCode(), session);
+		}
 		session.setCurrentNodeId(next.getNodeId());
 		flowSessionRepository.save(session);
 
@@ -114,23 +130,66 @@ public class FlowEngine {
 	}
 
 	/**
-	 * Only two screens ever receive a data_exchange call in this flow, so this is a small
-	 * node-code-keyed switch rather than a new DB column - same "small switch over a generic
-	 * rule mechanism" precedent chat-bot-service's applyNodeChoiceRule already sets for a
-	 * closed, enumerable set of cases.
+	 * v1's two screens keep their own named event (readable journey log); every v2 screen falls
+	 * back to the generic {@link HistoryActionType#DATA_EXCHANGE} instead of throwing - the
+	 * history row's own {@code screenId}/{@code selectedValue} columns already say which screen
+	 * and choice it was, so a named constant per v2 screen isn't worth the enum bloat.
 	 */
 	private HistoryActionType journeyEventTypeFor(String screenId) {
 		return switch (screenId) {
 			case "WELCOME_SCREEN" -> HistoryActionType.WELCOME_CONTINUE;
 			case "AMB_REASON_SCREEN" -> HistoryActionType.AMB_REASON_SELECTED;
-			default -> throw new IllegalStateException("No journey event type mapped for screen " + screenId);
+			default -> HistoryActionType.DATA_EXCHANGE;
 		};
 	}
 
 	/**
-	 * Handles Meta's BACK action. This flow is only 2 screens deep, so back is a static lookup
+	 * v2-only: a handful of nodes simulate a backend call before their data is rendered - same
+	 * "small switch over a closed set of cases, not a generic rule engine" precedent
+	 * chat-bot-service's WorkflowEngine.simulateAction/applyRemindWhenRule already set. Fabricated
+	 * fields are merged into the session's context, so they flow into the next screen's returned
+	 * {@code data} exactly like any customer-submitted field would (see amb_reminder_flow_v2.json's
+	 * {@code ${data.x}} bindings on each terminal screen).
+	 */
+	private void applySimulatedAction(String actionCode, FlowSession session) {
+		Map<String, Object> context = session.getContext();
+		switch (actionCode) {
+			case ACTION_GENERATE_FUND_LINK ->
+					context.put("payment_link", "https://pay.hdfcbank.com/amb/" + shortId());
+			case ACTION_SCHEDULE_FUNDS_REMINDER -> {
+				context.put("reminder_id", "REM-" + shortId());
+				context.put("reminder_date", computeReminderDate(context.get(FUNDS_TIMING_OPTION_FIELD)));
+			}
+			case ACTION_ROUTE_TO_EXECUTIVE -> context.put("handoff_id", "HANDOFF-" + shortId());
+			case ACTION_CONVERT_SALARY_ACCOUNT -> context.put("request_id", "REQ-" + shortId());
+			case ACTION_LOG_CALLBACK_REQUEST -> context.put("callback_id", "CB-" + shortId());
+			default -> log.warn("Unknown action_code {} on a flow_node - no simulated side effect applied", actionCode);
+		}
+	}
+
+	private String shortId() {
+		return UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+	}
+
+	// Mirrors chat-bot-service's applyRemindWhenRule (OPTION_1 -> +3 days, OPTION_2 -> +7 days) -
+	// same idea extended to the v2 Flow's 3 fixed timing windows.
+	private String computeReminderDate(Object timingOption) {
+		int days = switch (String.valueOf(timingOption)) {
+			case "within_three_days" -> 3;
+			case "within_seven_days" -> 7;
+			case "within_fifteen_days" -> 15;
+			default -> 7;
+		};
+		return LocalDate.now().plusDays(days).toString();
+	}
+
+	/**
+	 * Handles Meta's BACK action. v1 is only 2 screens deep, so back is a static lookup
 	 * ({@link FlowNode#getBackTargetNodeId()}) rather than a reverse graph walk or history
-	 * replay - see the notes doc's open item on revisiting this for a deeper flow later.
+	 * replay. v2 reuses the same static-lookup mechanism at greater depth - a couple of its
+	 * screens have two possible parents and just pick one fixed back target (see
+	 * AMB_V2_FLOW_PLAN.md's accepted simplification) - revisit this for real backward traversal
+	 * if a future flow needs per-path back behavior.
 	 */
 	@Transactional
 	public ScreenResponse back(String flowToken, String screenId) {
@@ -169,11 +228,11 @@ public class FlowEngine {
 	@Transactional
 	public void completeSession(String flowToken, String waIdFallback, String ambReason, Map<String, Object> rawPayload) {
 		Instant now = Instant.now();
-		// Resolved from ambReason directly, not from whatever the session's current_node_id
-		// happens to hold - correct either way (happy path or the fallback-session case below,
-		// where current_node_id was never set because no INIT/data_exchange ever ran for this
-		// flow_token) and it's also what current_node_id NOT NULL requires on a fresh row.
-		FlowNode terminalNode = resolveTerminalNodeForAmbReason(ambReason);
+		// Resolved from the nfm_reply payload directly, not from whatever the session's
+		// current_node_id happens to hold - correct either way (happy path or the fallback-session
+		// case below, where current_node_id was never set because no INIT/data_exchange ever ran
+		// for this flow_token) and it's also what current_node_id NOT NULL requires on a fresh row.
+		FlowNode terminalNode = resolveTerminalNode(ambReason, rawPayload);
 
 		FlowSession session = flowSessionRepository.findById(flowToken).orElseGet(() -> {
 			log.warn("No flow_session found for flow_token={} on completion; creating a fallback session", flowToken);
@@ -194,6 +253,21 @@ public class FlowEngine {
 				ambReason);
 	}
 
+	/**
+	 * v2's terminal screens each embed a literal {@code outcome_screen} field (their own screen
+	 * id) in their {@code complete} payload - see amb_reminder_flow_v2.json - so resolution there
+	 * is a direct, depth-independent screen_id lookup, unlike v1's single-hop amb_reason match
+	 * below. Checked first and purely additive: v1's payloads never carry this field, so v1 falls
+	 * straight through to the exact same logic it always has.
+	 */
+	private FlowNode resolveTerminalNode(String ambReason, Map<String, Object> rawPayload) {
+		Object outcomeScreen = rawPayload != null ? rawPayload.get("outcome_screen") : null;
+		if (outcomeScreen != null) {
+			return loadNodeByScreenId(String.valueOf(outcomeScreen));
+		}
+		return resolveTerminalNodeForAmbReason(ambReason);
+	}
+
 	private FlowNode resolveTerminalNodeForAmbReason(String ambReason) {
 		FlowNode ambReasonScreen = loadNodeByScreenId("AMB_REASON_SCREEN");
 		List<FlowTransition> options =
@@ -209,8 +283,9 @@ public class FlowEngine {
 	 * A node with exactly one, unconditional outgoing edge (option_value null) is taken
 	 * regardless of payload - e.g. WELCOME_SCREEN's Continue button, whose payload is {@code
 	 * {}}. Otherwise, match whichever submitted field's value equals a transition's
-	 * option_value - this flow only ever submits one meaningful field (amb_reason) per
-	 * data_exchange call.
+	 * option_value - each data_exchange call only ever submits one meaningful field (v1's
+	 * amb_reason; v2's per-screen fields like cash_flow_option/churn_reason_option/etc.), and
+	 * this doesn't care which field name it came from, only that some submitted value matches.
 	 */
 	private Optional<FlowTransition> matchTransition(List<FlowTransition> options, Map<String, Object> formData) {
 		if (options.size() == 1 && options.get(0).getOptionValue() == null) {

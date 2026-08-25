@@ -6,6 +6,12 @@ full per-step interaction history, rather than the static `navigate`/`complete`-
 built earlier in `Flow-Service`. No REST calls to any other service in this repo; own database
 schema, own encryption layer, own trigger endpoint.
 
+Ships **two independent Flows** side by side: **v1** (the original 2-screen AMB Reminder Flow)
+and **v2** (a full in-depth, 22-screen journey matching chat-bot-service's richer conversational
+script — see [v2: the full in-depth journey](#v2-the-full-in-depth-journey) and
+`AMB_V2_FLOW_PLAN.md`). They're genuinely separate Meta Flow objects/Flow IDs sharing the same
+codebase, encryption keypair, and (optionally) `endpoint_uri` — v1 is untouched by v2's existence.
+
 ## Overview
 
 ```
@@ -34,7 +40,7 @@ source of confusion when testing this service.
 | Crypto | `FlowEncryptionService`, `WhatsAppSignatureVerifier` | RSA-OAEP-SHA256 unwrap of the per-request AES key, AES-128-GCM decrypt/encrypt, `X-Hub-Signature-256` HMAC verification |
 | Controllers | `WhatsAppFlowController`, `WhatsAppMessagingWebhookController`, `TriggerController`, `FlowSessionController` | HTTP boundary — see [Two webhooks, not one](#two-webhooks-not-one) |
 | Trigger | `FlowMessageSenderService`, `WhatsAppClient` | Mints a `flow_token`, creates the `OPENED` session row, sends the Flow message via Meta's Graph API |
-| Seeding | `FlowSeeder` | Idempotent `ApplicationRunner` that seeds the AMB Reminder Flow's 7 nodes / 6 transitions on startup |
+| Seeding | `FlowSeeder` | Idempotent `ApplicationRunner` — seeds v1 (7 nodes / 6 transitions) and v2 (22 nodes / 26 transitions), each guarded by its own `flow_code` check so either can seed independently into an already-bootstrapped DB |
 
 ## Data model
 
@@ -42,7 +48,9 @@ Own Postgres **schema** (`flow_engine`), inside the same shared instance `chat-b
 `Flow-Service` already use (`localhost:5434`, db `chatbot`) — no tables shared with either.
 
 - **`flow_node`** — `node_id` (manual PK, matches the Flow JSON's screen IDs numerically),
-  `flow_code`, `screen_id` (unique), `node_type` (`SCREEN`/`TERMINAL`), `back_target_node_id`.
+  `flow_code` (`AMB_REMINDER` v1 / `AMB_REMINDER_V2` v2 — disjoint node-id ranges, 100-240 vs
+  1000-1210), `screen_id` (unique across both flows), `node_type` (`SCREEN`/`TERMINAL`),
+  `back_target_node_id`, `action_code` (nullable — v2-only; see below).
 - **`flow_transition`** — `from_node_id`, `option_value` (null = single unconditional edge),
   `option_label`, `to_node_id`, `display_order`.
 - **`flow_session`** — one row per Flow instance: `flow_token` (PK), `wa_id`, `current_node_id`,
@@ -50,8 +58,10 @@ Own Postgres **schema** (`flow_engine`), inside the same shared instance `chat-b
   `data_exchange` payloads), `started_at`/`last_interaction_at`/`completed_at`.
 - **`flow_node_history`** — one row per interaction: `flow_token`, `customer_id` (denormalized
   from `wa_id`), `node_id`/`screen_id`, `action_type` (`INIT`/`WELCOME_CONTINUE`/
-  `AMB_REASON_SELECTED`/`BACK`/`COMPLETED`), `selected_value`, `request_data`/`response_data`
-  (jsonb), `occurred_at` — the full "node access history" this service exists to provide.
+  `AMB_REASON_SELECTED`/`DATA_EXCHANGE`/`BACK`/`COMPLETED` — `DATA_EXCHANGE` is v2's generic
+  fallback; v1's two screens keep their own named event), `selected_value`,
+  `request_data`/`response_data` (jsonb), `occurred_at` — the full "node access history" this
+  service exists to provide.
 
 Tables and the schema itself are created automatically on startup
 (`hibernate.hbm2ddl.create_namespaces: true` + `ddl-auto: update`) — no manual migration needed.
@@ -71,6 +81,35 @@ and a Preview session will never reach `COMPLETED`. Seeing `INIT` fire again imm
 terminal screen in Preview logs is expected behavior, not a bug. To see a real completion, you
 need the full real-phone path: `/api/flows/trigger` → an actual WhatsApp conversation → tapping
 "Done" on the phone.
+
+## v2: the full in-depth journey
+
+`amb_reminder_flow_v2.json` (22 screens, `FULL_*` screen ids) replicates the richer conversational
+journey `chat-bot-service` implements as plain messages (`2026-08-10_amb_journey_v2_script_update.sql`)
+as a native WhatsApp Flow instead — each of the 5 top-level branches gets its own sub-menu, a
+couple of branches share a target screen, and several steps simulate a backend call before
+landing on an ack. See `AMB_V2_FLOW_PLAN.md` for the full screen-by-screen design.
+
+- **Simulated actions** (`flow_node.action_code`): `GENERATE_FUND_LINK`, `SCHEDULE_FUNDS_REMINDER`,
+  `ROUTE_TO_EXECUTIVE`, `CONVERT_SALARY_ACCOUNT`, `LOG_CALLBACK_REQUEST` — a small hardcoded
+  switch in `FlowEngine.applySimulatedAction()` (not a generic rule engine, same precedent as
+  chat-bot-service's `WorkflowEngine.simulateAction`), fabricating fields like `payment_link`/
+  `reminder_date`/`callback_id` into the session's context so they flow into the next screen's
+  `${data.x}` bindings.
+- **Completion routing**: every v2 terminal screen embeds a literal `outcome_screen` field (its
+  own screen id) in its `complete` payload, so `FlowEngine.completeSession()` resolves the reached
+  node with a direct, depth-independent screen_id lookup — instead of v1's single-hop
+  `amb_reason`-keyed match, which can't generalize past one level. v1's payloads never carry this
+  field, so v1 falls straight through to its original, unchanged logic.
+- **Triggering v2**: `POST /api/flows/trigger-v2` (see [API endpoints](#api-endpoints)) — needs
+  its own `WA_FLOW_ID_V2`, a genuinely separate Flow object created/published in WhatsApp Manager
+  against `amb_reminder_flow_v2.json`. The encryption keypair and `app-secret` are shared as-is
+  (Meta registers those per phone number, not per Flow); the same `/webhook/flow` `endpoint_uri`
+  can serve both Flows, since routing is keyed off `flow_token`/`screen_id` in our own DB, not off
+  which Flow Meta thinks it's calling.
+- **Accepted simplification**: `FULL_FUNDS_TIMING_SCREEN` and `FULL_CALLBACK_CONFIRM_SCREEN` are
+  each reachable from two different parent screens, but `back_target_node_id` is a single static
+  value (same simplification v1 already made) — each just picks one fixed back target.
 
 ## Prerequisites
 
@@ -109,7 +148,8 @@ need the full real-phone path: `/api/flows/trigger` → an actual WhatsApp conve
 | `app-secret` | `WA_APP_SECRET` | HMAC key for `X-Hub-Signature-256`, verified on **both** webhooks |
 | `rsa-private-key-path` | `WA_RSA_PRIVATE_KEY_PATH` | Defaults to `keys/private_plain.pem`; PKCS8 PEM |
 | `rsa-private-key-passphrase` | `WA_RSA_PRIVATE_KEY_PASSPHRASE` | Only if the key above is `-----BEGIN ENCRYPTED PRIVATE KEY-----` and AES-encrypted — see caveat below |
-| `flow-id` | `WA_FLOW_ID` | The published/testable Flow's ID |
+| `flow-id` | `WA_FLOW_ID` | The published/testable v1 Flow's ID |
+| `flow-id-v2` | `WA_FLOW_ID_V2` | The **separate** v2 Flow's ID — see [v2: the full in-depth journey](#v2-the-full-in-depth-journey) |
 
 Set these as real environment variables (IntelliJ Run Configuration → Environment variables, or
 your shell) — never put real values in `application.yaml` or commit them. `.gitignore` already
@@ -144,7 +184,8 @@ App starts on `:8081` (deliberately different from `chat-bot-service`/`Flow-Serv
 |---|---|
 | `POST /webhook/flow` | Encrypted Flow data-endpoint (Meta calls this) |
 | `GET` / `POST /webhook` | Classic messaging webhook — verification handshake + `nfm_reply` completion (Meta calls this) |
-| `POST /api/flows/trigger` | `{"to": "<E.164>"}` → sends the Flow message, mints `flow_token` |
+| `POST /api/flows/trigger` | `{"to": "<E.164>"}` → sends the v1 Flow message, mints `flow_token` |
+| `POST /api/flows/trigger-v2` | Same body, sends the v2 (full in-depth) Flow instead — needs `WA_FLOW_ID_V2` |
 | `GET /api/flow-sessions/{flowToken}/history` | Full `flow_node_history` for one session |
 | `GET /actuator/health` | Ops health check |
 | `GET /swagger-ui/index.html` | OpenAPI UI for the two endpoints above |
@@ -231,11 +272,28 @@ sibling project in this repo.
 ./mvnw test
 ```
 
-- `FlowEngineTest` (13 tests) — full screen-graph traversal, back navigation, fallback-session
-  edge cases (no prior trigger call, no `wa_id`, stale context from a reused `flow_token`),
-  history recording.
+- `FlowEngineTest` (13 tests) — v1: full screen-graph traversal, back navigation,
+  fallback-session edge cases (no prior trigger call, no `wa_id`, stale context from a reused
+  `flow_token`), history recording.
+- `FlowEngineV2Test` (10 tests) — v2: all 5 branches end-to-end, simulated-action fields
+  (`payment_link`/`reminder_date`/`callback_id`/etc.) landing in the response, shared screens
+  reachable from both parents, `outcome_screen`-based completion routing.
+- `FlowSeederTest` (2 tests) — v1 and v2 both seed, and re-running the seeder doesn't duplicate
+  either flow's rows.
 - `FlowEncryptionServiceTest` (2 tests) — full encrypt/decrypt round trip playing Meta's side,
   flipped-IV response verification, garbage-input rejection.
+
+**Dev-DB gotcha if you add another `HistoryActionType` value later:** Hibernate generates a
+Postgres `CHECK` constraint listing an enum's valid values *at the time the DDL was first
+created* — `ddl-auto: update` does not rewrite that constraint when the Java enum gains a new
+constant, so inserting the new value fails with
+`violates check constraint "flow_node_history_action_type_check"` even though the column/table
+already exist. Fix on an already-bootstrapped dev DB:
+```sql
+ALTER TABLE flow_engine.flow_node_history DROP CONSTRAINT IF EXISTS flow_node_history_action_type_check;
+```
+(harmless to drop — the enum itself is still enforced app-side; only matters for a DB that was
+bootstrapped before the enum gained its latest value.)
 
 ## Known issues / current blockers
 
