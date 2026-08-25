@@ -137,9 +137,21 @@ calling from.
   parents, `outcome_screen`-based completion resolving a reason v1's fallback never could.
 - `FlowSeederTest` (2 tests) — v1 and v2 both seeded; re-running the seeder doesn't duplicate
   either flow's rows; v2 node count is exactly 22.
+- `WhatsAppFlowControllerInitTest` (2 tests) — full encrypted controller round trip covering a
+  bug found while manually testing v2 in WhatsApp Manager's Preview tool (see below).
 - `FlowEngineTest` (v1, 13 tests) — unchanged, still green — proves v1 is unaffected.
 
-Full suite: 28 tests, all passing.
+Full suite: 30 tests, all passing.
+
+## A real bug found testing v2 in WhatsApp Manager
+
+Previewing/triggering v2 rendered v1's `WELCOME_SCREEN` instead of `FULL_WELCOME_SCREEN`.
+Root cause: `WhatsAppFlowController.dispatch()`'s `INIT` case hardcoded `"WELCOME_SCREEN"` as the
+entry screen id passed to `FlowEngine.init()` - a leftover from when only v1 existed. Since both
+Flows can share the same physical `/webhook/flow` endpoint, ANY Flow's INIT resolved to v1's
+entry screen. Fixed by reading `screen` off the INIT request body instead - exactly how
+`data_exchange`/`BACK` already worked, which is what confirmed Meta's INIT request carries that
+field too. Falls back to `WELCOME_SCREEN` only if `screen` is genuinely absent/blank.
 
 ## A dev-DB gotcha hit along the way
 

@@ -91,16 +91,31 @@ public class WhatsAppFlowController {
 		return ResponseEntity.ok(encryptedResponse);
 	}
 
+	// Fallback only - a real INIT request always carries "screen" (see below), but nothing else
+	// (WhatsApp Manager's Preview tool, an older captured request, etc.) is guaranteed to.
+	private static final String DEFAULT_ENTRY_SCREEN_ID = "WELCOME_SCREEN";
+
 	private Map<String, Object> dispatch(String action, String flowToken, JsonNode body) {
 		return switch (action) {
 			case "ping" -> Map.of("data", flowEngine.ping());
-			case "INIT" -> toResponsePayload(
-					flowEngine.init(flowToken, body.path("data").path("wa_id").asText(null), "WELCOME_SCREEN"));
+			// Meta's INIT request carries "screen" too, not just data_exchange/BACK - it's how the
+			// client says which screen it expects to render first (derived from whichever Flow's
+			// routing_model/flow_action_payload the trigger used). This used to be hardcoded to
+			// "WELCOME_SCREEN", which silently rendered v1's entry screen even when v2 (or any
+			// other Flow sharing this endpoint) triggered the INIT - reading it from the request
+			// instead makes this endpoint correctly flow-agnostic.
+			case "INIT" -> toResponsePayload(flowEngine.init(flowToken, body.path("data").path("wa_id").asText(null),
+					entryScreenIdOrDefault(body)));
 			case "data_exchange" -> toResponsePayload(flowEngine.dataExchange(
 					flowToken, body.path("screen").asText(null), toMap(body.path("data"))));
 			case "BACK" -> toResponsePayload(flowEngine.back(flowToken, body.path("screen").asText(null)));
 			default -> throw new IllegalArgumentException("Unsupported Flow action " + action);
 		};
+	}
+
+	private String entryScreenIdOrDefault(JsonNode body) {
+		String screenId = body.path("screen").asText(null);
+		return (screenId == null || screenId.isBlank()) ? DEFAULT_ENTRY_SCREEN_ID : screenId;
 	}
 
 	private Map<String, Object> toResponsePayload(ScreenResponse response) {

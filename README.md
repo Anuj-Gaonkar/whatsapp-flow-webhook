@@ -101,6 +101,11 @@ landing on an ack. See `AMB_V2_FLOW_PLAN.md` for the full screen-by-screen desig
   node with a direct, depth-independent screen_id lookup — instead of v1's single-hop
   `amb_reason`-keyed match, which can't generalize past one level. v1's payloads never carry this
   field, so v1 falls straight through to its original, unchanged logic.
+- **INIT resolves the entry screen from the request itself**: `WhatsAppFlowController` reads
+  `screen` off the INIT request body (same as it already does for `data_exchange`/`BACK`) instead
+  of hardcoding `"WELCOME_SCREEN"` — that hardcoding used to make v2's INIT silently render v1's
+  entry screen, since both Flows can share the same `/webhook/flow` endpoint. Falls back to
+  `WELCOME_SCREEN` only if `screen` is genuinely absent/blank.
 - **Triggering v2**: `POST /api/flows/trigger-v2` (see [API endpoints](#api-endpoints)) — needs
   its own `WA_FLOW_ID_V2`, a genuinely separate Flow object created/published in WhatsApp Manager
   against `amb_reminder_flow_v2.json`. The encryption keypair and `app-secret` are shared as-is
@@ -280,6 +285,10 @@ sibling project in this repo.
   reachable from both parents, `outcome_screen`-based completion routing.
 - `FlowSeederTest` (2 tests) — v1 and v2 both seed, and re-running the seeder doesn't duplicate
   either flow's rows.
+- `WhatsAppFlowControllerInitTest` (2 tests) — full encrypted controller round trip proving INIT
+  resolves the entry screen from the request's own `screen` field (both `WELCOME_SCREEN` and
+  `FULL_WELCOME_SCREEN` correctly reachable through the same endpoint) rather than the old
+  hardcoded default.
 - `FlowEncryptionServiceTest` (2 tests) — full encrypt/decrypt round trip playing Meta's side,
   flipped-IV response verification, garbage-input rejection.
 
