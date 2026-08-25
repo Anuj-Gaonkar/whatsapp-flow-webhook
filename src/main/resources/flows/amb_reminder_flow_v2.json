@@ -78,7 +78,7 @@
                 "id": "fund_now",
                 "main-content": {
                   "title": "I will fund my account now",
-                  "description": "Get a secure top-up link"
+                  "description": "Get a top-up link"
                 },
                 "on-click-action": {
                   "name": "data_exchange",
@@ -89,7 +89,7 @@
                 "id": "funds_shortly",
                 "main-content": {
                   "title": "I expect funds shortly",
-                  "description": "Tell us when to expect funds"
+                  "description": "Funds arriving soon"
                 },
                 "on-click-action": {
                   "name": "data_exchange",
@@ -99,7 +99,7 @@
               {
                 "id": "cash_flow_constraint",
                 "main-content": {
-                  "title": "I'm facing temporary cash flow constraints",
+                  "title": "Cash flow constraint",
                   "description": "See how we can help"
                 },
                 "on-click-action": {
@@ -110,7 +110,7 @@
               {
                 "id": "unaware_requirement",
                 "main-content": {
-                  "title": "I wasn't aware of the balance requirement",
+                  "title": "I wasn't aware of this",
                   "description": "Learn more about AMB"
                 },
                 "on-click-action": {
@@ -121,7 +121,7 @@
               {
                 "id": "inactive_account",
                 "main-content": {
-                  "title": "I no longer actively use this account",
+                  "title": "This account is inactive",
                   "description": "Let us know why"
                 },
                 "on-click-action": {
@@ -417,7 +417,7 @@
                 "id": "upgrade_benefits",
                 "main-content": {
                   "title": "Upgrade benefits",
-                  "description": "In case this is your secondary account"
+                  "description": "See upgrade options"
                 },
                 "on-click-action": {
                   "name": "data_exchange",
