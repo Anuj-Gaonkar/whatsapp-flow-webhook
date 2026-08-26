@@ -26,7 +26,8 @@ public class FlowRegistry {
 
 	private static final Map<String, FlowDefinition> FLOWS = Map.of(
 			"v1", new FlowDefinition("WELCOME_SCREEN", WhatsAppProperties::flowId, "WA_FLOW_ID"),
-			"v2", new FlowDefinition("FULL_WELCOME_SCREEN", WhatsAppProperties::flowIdV2, "WA_FLOW_ID_V2"));
+			"v2", new FlowDefinition("FULL_WELCOME_SCREEN", WhatsAppProperties::flowIdV2, "WA_FLOW_ID_V2"),
+			"v3", new FlowDefinition("PRO_WELCOME_SCREEN", WhatsAppProperties::flowIdV3, "WA_FLOW_ID_V3"));
 
 	private final WhatsAppProperties properties;
 

@@ -15,10 +15,13 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *
  * <p>{@code flowIdV2} is the separate Meta Flow object for the full in-depth journey (see
  * AMB_V2_FLOW_PLAN.md) - a genuinely different Flow registered against
- * amb_reminder_flow_v2.json, not a variant of {@code flowId}. Both Flows can share the same
- * {@code endpoint_uri}, encryption keypair, and app-secret (those are registered per phone
- * number, not per Flow) - only the Flow ID and entry screen differ, handled by
- * POST /api/flows/trigger-v2.
+ * amb_reminder_flow_v2.json, not a variant of {@code flowId}. {@code flowIdV3} is a third,
+ * separate Flow object registered against amb_reminder_flow_v3.json - the same journey as v2,
+ * redesigned for the Flow medium (RadioButtonsGroup form screens instead of chat-lifted
+ * ack-then-NavigationList pairs). All three Flows can share the same encryption keypair and
+ * app-secret (those are registered per phone number, not per Flow) but each needs its own
+ * {@code endpoint_uri} - only the Flow ID and entry screen differ per flow_code, resolved via
+ * {@link com.hdfc.whatsapp_flow_engine_service.flow.FlowRegistry}.
  */
 @ConfigurationProperties(prefix = "whatsapp")
 public record WhatsAppProperties(
@@ -31,6 +34,7 @@ public record WhatsAppProperties(
 		String rsaPrivateKeyPath,
 		String rsaPrivateKeyPassphrase,
 		String flowId,
-		String flowIdV2
+		String flowIdV2,
+		String flowIdV3
 ) {
 }

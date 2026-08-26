@@ -85,6 +85,15 @@ class WhatsAppFlowControllerInitTest {
 				"INIT on the v1 path must still render v1's entry screen");
 	}
 
+	@Test
+	void initOnTheV3PathRendersProWelcomeScreen() throws Exception {
+		// v3 was added purely via a new FlowRegistry entry, with zero new controller code - this
+		// proves the {flowCode} path variable genuinely generalizes to a third flow, not just v2.
+		String responseJson = postInit("/webhook/flow/v3");
+		assertTrue(responseJson.contains("PRO_WELCOME_SCREEN"),
+				"INIT on the v3 path must render v3's entry screen even with no \"screen\" in the request");
+	}
+
 	// Deliberately no "screen" field - a real Meta INIT request doesn't carry one (confirmed by
 	// WhatsApp Manager's Test UI rejecting a screen id absent from that Flow's routing_model when
 	// this used to be resolved from a body field instead of the request path).

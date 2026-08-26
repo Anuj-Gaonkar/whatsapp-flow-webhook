@@ -6,13 +6,17 @@ full per-step interaction history, rather than the static `navigate`/`complete`-
 built earlier in `Flow-Service`. No REST calls to any other service in this repo; own database
 schema, own encryption layer, own trigger endpoint.
 
-Ships **two independent Flows** side by side: **v1** (the original 2-screen AMB Reminder Flow)
-and **v2** (a full in-depth, 22-screen journey matching chat-bot-service's richer conversational
+Ships **three independent Flows** side by side: **v1** (the original 2-screen AMB Reminder Flow),
+**v2** (a full in-depth, 22-screen journey matching chat-bot-service's richer conversational
 script — see [v2: the full in-depth journey](#v2-the-full-in-depth-journey) and
-`AMB_V2_FLOW_PLAN.md`). They're genuinely separate Meta Flow objects/Flow IDs, registered with
-their own `endpoint_uri`s, sharing the same codebase and encryption keypair — v1 is untouched by
-v2's existence. Adding a third flow needs one new `FlowRegistry` entry, not new controller code —
-see [One webhook route serving many flows](#one-webhook-route-serving-many-flows).
+`AMB_V2_FLOW_PLAN.md`), and **v3** (the same journey as v2, redesigned for the Flow medium's
+native form idiom instead of chat-lifted copy — see
+[v3: redesigned for the Flow medium](#v3-redesigned-for-the-flow-medium)). They're genuinely
+separate Meta Flow objects/Flow IDs, registered with their own `endpoint_uri`s, sharing the same
+codebase and encryption keypair — none is touched by another's existence. Adding a fourth flow
+needs one new `FlowRegistry` entry, not new controller code — see
+[One webhook route serving many flows](#one-webhook-route-serving-many-flows) (proven for real by
+v3, added after that generalization with zero new controller code).
 
 ## Overview
 
@@ -149,6 +153,48 @@ same way: a missing row is treated as starting fresh from whichever screen the c
   each reachable from two different parent screens, but `back_target_node_id` is a single static
   value (same simplification v1 already made) — each just picks one fixed back target.
 
+## v3: redesigned for the Flow medium
+
+A third, independent Flow — `amb_reminder_flow_v3.json`, flow_code `AMB_REMINDER_V3`, screen ids
+prefixed `PRO_` — added after testing v2 surfaced a real design problem: v2's copy was ported
+almost verbatim from `chat-bot-service`'s **chat** script, and WhatsApp Flow is a **screen-based
+form** medium, not a chat thread. Concretely, 6 of v2's screens were just one lifted chat line
+(`"Thank you for letting us know."`) sitting on an otherwise-empty full-screen canvas — because
+each was forced onto its own screen by Meta's rule that a `NavigationList` can't share a screen
+with any other component, splitting what was originally one combined ack+menu screen into two
+thin ones.
+
+v3 doesn't touch v1 or v2 at all — it's a genuinely separate Flow object, sharing only the
+codebase, `FlowRegistry`-driven routing, and encryption keypair, added purely as new `FlowRegistry`
+entries/seed data/JSON (see [One webhook route serving many flows](#one-webhook-route-serving-many-flows)
+above — this is the first real flow added since that generalization, and needed zero new
+controller code). Same branching/terminal outcomes as v2, but:
+
+- The 4 ack+menu pairs are each **merged into one screen**, using `RadioButtonsGroup` instead of
+  `NavigationList` (a component Meta allows alongside headings/body text on the same screen) —
+  `FULL_FUNDS_SHORTLY_ACK_SCREEN` + `FULL_FUNDS_TIMING_SCREEN` becomes one `PRO_FUNDS_TIMING_SCREEN`,
+  and likewise for the cash-flow, unaware, and churn-reason branches. 22 screens → 18, and one
+  fewer screen-transition tap per branch.
+- Copy on the merged/menu screens is rewritten for a screen (a real heading plus 1–2 sentences of
+  context), not lifted one-liners — e.g. `PRO_FUNDS_TIMING_SCREEN`: *"Got It" / "Thanks for
+  letting us know funds are on the way. When should we expect them, so we can set the right
+  reminder?"* The 13 screens that were already fine in v2 (every terminal screen, `PRO_WELCOME_SCREEN`,
+  `PRO_FUND_NOW_SCREEN`, `PRO_OTHER_REASON_SCREEN`) carry over with only their id renamed.
+- `FlowEngine` needed **zero changes** for this — `matchTransition()` already only checks whether
+  the submitted form data contains a transition's `option_value`, regardless of which component
+  or field name produced it, so `RadioButtonsGroup`'s `${form.field_name}` submission works
+  identically to `NavigationList`'s per-row payload.
+- Node ids: 2000–2170, gapped by 10, in `FlowSeeder`'s `seedV3Nodes()`/`seedV3Transitions()` —
+  4 fewer transitions than v2 too (no unconditional ack→menu hop needed once they're one screen).
+- Triggered via `POST /api/flows/trigger/v3` (needs `WA_FLOW_ID_V3`); Meta calls back on
+  `POST /webhook/flow/v3` (needs its own `endpoint_uri` registered against
+  `amb_reminder_flow_v3.json`, same as v2).
+
+**Not yet confirmed**: whether Meta's per-list-item title-length limits (hit on `NavigationList`
+in v2, ≤30 chars) also apply to `RadioButtonsGroup`'s `data-source` — kept all v3 option titles
+short regardless as a precaution, but this hasn't been upload-tested against the real validator
+yet.
+
 ## Prerequisites
 
 - Java 21, Maven wrapper (`./mvnw`, included).
@@ -188,6 +234,7 @@ same way: a missing row is treated as starting fresh from whichever screen the c
 | `rsa-private-key-passphrase` | `WA_RSA_PRIVATE_KEY_PASSPHRASE` | Only if the key above is `-----BEGIN ENCRYPTED PRIVATE KEY-----` and AES-encrypted — see caveat below |
 | `flow-id` | `WA_FLOW_ID` | The published/testable v1 Flow's ID |
 | `flow-id-v2` | `WA_FLOW_ID_V2` | The **separate** v2 Flow's ID — see [v2: the full in-depth journey](#v2-the-full-in-depth-journey) |
+| `flow-id-v3` | `WA_FLOW_ID_V3` | The **separate** v3 Flow's ID — see [v3: redesigned for the Flow medium](#v3-redesigned-for-the-flow-medium) |
 
 Set these as real environment variables (IntelliJ Run Configuration → Environment variables, or
 your shell) — never put real values in `application.yaml` or commit them. `.gitignore` already
@@ -221,10 +268,10 @@ App starts on `:8081` (deliberately different from `chat-bot-service`/`Flow-Serv
 | Endpoint | Purpose |
 |---|---|
 | `POST /webhook/flow` | Encrypted Flow data-endpoint for **v1** (Meta calls this) |
-| `POST /webhook/flow/{flowCode}` | Same, for any other flow (e.g. `/v2`) — a distinct `endpoint_uri` registered against that Flow object; see [FlowRegistry](#one-webhook-route-serving-many-flows) |
+| `POST /webhook/flow/{flowCode}` | Same, for any other flow (`/v2`, `/v3`) — a distinct `endpoint_uri` registered against that Flow object; see [FlowRegistry](#one-webhook-route-serving-many-flows) |
 | `GET` / `POST /webhook` | Classic messaging webhook — verification handshake + `nfm_reply` completion (Meta calls this) |
 | `POST /api/flows/trigger` | `{"to": "<E.164>"}` → sends the v1 Flow message, mints `flow_token` |
-| `POST /api/flows/trigger/{flowCode}` | Same body, sends any other registered flow instead (e.g. `/v2` — needs `WA_FLOW_ID_V2`) |
+| `POST /api/flows/trigger/{flowCode}` | Same body, sends any other registered flow instead (`/v2` needs `WA_FLOW_ID_V2`, `/v3` needs `WA_FLOW_ID_V3`) |
 | `GET /api/flow-sessions/{flowToken}/history` | Full `flow_node_history` for one session |
 | `GET /actuator/health` | Ops health check |
 | `GET /swagger-ui/index.html` | OpenAPI UI for the two endpoints above |
@@ -322,12 +369,16 @@ sibling project in this repo.
 - `FlowEngineV2Test` (10 tests) — v2: all 5 branches end-to-end, simulated-action fields
   (`payment_link`/`reminder_date`/`callback_id`/etc.) landing in the response, shared screens
   reachable from both parents, `outcome_screen`-based completion routing.
-- `FlowSeederTest` (2 tests) — v1 and v2 both seed, and re-running the seeder doesn't duplicate
-  either flow's rows.
-- `WhatsAppFlowControllerInitTest` (2 tests) — full encrypted controller round trip sending **no**
+- `FlowEngineV3Test` (10 tests) — v3: the same 5 branches/assertions as `FlowEngineV2Test`, minus
+  the separate ack-screen hop each branch no longer has now that it's merged into the menu screen.
+- `FlowSeederTest` (3 tests) — v1, v2, and v3 all seed independently, re-running the seeder
+  doesn't duplicate any flow's rows, and v3 has exactly 18 screens (v2's 22 minus the 4 merged
+  ack screens).
+- `WhatsAppFlowControllerInitTest` (3 tests) — full encrypted controller round trip sending **no**
   `screen` field at all (matching what a real INIT actually looks like) and proving the entry
   screen is decided purely by which path was called (`/webhook/flow` → `WELCOME_SCREEN`,
-  `/webhook/flow/v2` → `FULL_WELCOME_SCREEN`) when no `flow_session` row exists yet.
+  `/webhook/flow/v2` → `FULL_WELCOME_SCREEN`, `/webhook/flow/v3` → `PRO_WELCOME_SCREEN`) when no
+  `flow_session` row exists yet.
 - `FlowEncryptionServiceTest` (2 tests) — full encrypt/decrypt round trip playing Meta's side,
   flipped-IV response verification, garbage-input rejection.
 

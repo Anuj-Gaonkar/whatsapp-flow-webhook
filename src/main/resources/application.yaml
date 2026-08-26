@@ -51,5 +51,10 @@ whatsapp:
   flow-id: ${WA_FLOW_ID:}
   # Separate Meta Flow object for the full in-depth journey (amb_reminder_flow_v2.json) - a
   # genuinely different Flow, not a variant of flow-id. Create/publish it separately in WhatsApp
-  # Manager, then set this. Triggered via POST /api/flows/trigger-v2, not /trigger.
+  # Manager, then set this. Triggered via POST /api/flows/trigger/v2, not /trigger.
   flow-id-v2: ${WA_FLOW_ID_V2:}
+  # Third, separate Meta Flow object - the same journey as v2, redesigned for the Flow medium
+  # (amb_reminder_flow_v3.json: RadioButtonsGroup form screens instead of chat-lifted
+  # ack-then-NavigationList pairs). Create/publish separately, then set this. Triggered via
+  # POST /api/flows/trigger/v3.
+  flow-id-v3: ${WA_FLOW_ID_V3:}
