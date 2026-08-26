@@ -235,10 +235,22 @@ yet.
 | `flow-id` | `WA_FLOW_ID` | The published/testable v1 Flow's ID |
 | `flow-id-v2` | `WA_FLOW_ID_V2` | The **separate** v2 Flow's ID — see [v2: the full in-depth journey](#v2-the-full-in-depth-journey) |
 | `flow-id-v3` | `WA_FLOW_ID_V3` | The **separate** v3 Flow's ID — see [v3: redesigned for the Flow medium](#v3-redesigned-for-the-flow-medium) |
+| `flow-encryption-enabled` | `WA_FLOW_ENCRYPTION_ENABLED` | Defaults to `true`; applies to every flow (v1/v2/v3/...) uniformly. See caveat below |
 
 Set these as real environment variables (IntelliJ Run Configuration → Environment variables, or
 your shell) — never put real values in `application.yaml` or commit them. `.gitignore` already
 excludes `keys/`, `application-local.yaml`, and `*.env`.
+
+**`flow-encryption-enabled` caveat:** this is a dev/integration escape hatch, not part of Meta's
+contract. Set to `false` and every `/webhook/flow*` route (v1, v2, v3, or any future flow —
+orthogonal to which flow_code is being routed) accepts and returns **plain JSON** instead of the
+RSA/AES envelope, and skips `X-Hub-Signature-256` verification too (tied to the same flag — a
+plaintext request was never signed by Meta in the first place). This exists for the case where
+this service sits behind a middleware that is itself the thing registered with WABA and already
+handles Meta's real encryption/signing before forwarding the (now-decrypted) request here. Never
+set this to `false` for a Flow whose public key is registered directly with Meta — Meta's real
+client will keep sending genuinely encrypted, genuinely signed requests regardless of what this
+flag says, and they'll fail to parse as JSON.
 
 **Passphrase-encrypted key caveat:** `readPrivateKeyFromDisk()` supports
 `-----BEGIN ENCRYPTED PRIVATE KEY-----` PKCS8 keys via `EncryptedPrivateKeyInfo` — but only if

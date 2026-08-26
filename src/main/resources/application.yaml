@@ -58,3 +58,11 @@ whatsapp:
   # ack-then-NavigationList pairs). Create/publish separately, then set this. Triggered via
   # POST /api/flows/trigger/v3.
   flow-id-v3: ${WA_FLOW_ID_V3:}
+  # Dev/integration escape hatch - leave true for a real Meta-registered Flow. When false,
+  # every /webhook/flow* route (v1, v2, v3, ...) accepts and returns PLAIN JSON instead of Meta's
+  # encrypted contract, and skips X-Hub-Signature-256 verification too (tied to the same flag).
+  # Meant for the case where this service is integrated behind a middleware that is itself
+  # registered with WABA and already handles Meta's encryption/signing before forwarding the
+  # request here - never disable this against a Flow whose public key is registered directly with
+  # Meta, since Meta will keep sending genuinely encrypted requests regardless of this flag.
+  flow-encryption-enabled: ${WA_FLOW_ENCRYPTION_ENABLED:true}

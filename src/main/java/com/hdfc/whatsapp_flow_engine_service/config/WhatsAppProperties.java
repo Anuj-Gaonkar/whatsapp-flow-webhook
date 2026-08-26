@@ -22,6 +22,16 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * app-secret (those are registered per phone number, not per Flow) but each needs its own
  * {@code endpoint_uri} - only the Flow ID and entry screen differ per flow_code, resolved via
  * {@link com.hdfc.whatsapp_flow_engine_service.flow.FlowRegistry}.
+ *
+ * <p>{@code flowEncryptionEnabled} (default true) is a dev/integration escape hatch: when
+ * false, WhatsAppFlowController accepts and returns PLAIN JSON on every {@code /webhook/flow*}
+ * route instead of Meta's encrypted contract, and skips X-Hub-Signature-256 verification too
+ * (tied to the same flag - there's no real Meta signature to check against a request that was
+ * never encrypted by Meta in the first place). Applies uniformly across every flow_code (v1, v2,
+ * v3, ...) - useful when this service sits behind a middleware that is itself the thing
+ * registered with WABA and already handles Meta's encryption/signing on our behalf. Meta's own
+ * Flow client ALWAYS sends genuinely encrypted, genuinely signed requests once a public key is
+ * registered directly against this service - never set this false in that configuration.
  */
 @ConfigurationProperties(prefix = "whatsapp")
 public record WhatsAppProperties(
@@ -35,6 +45,7 @@ public record WhatsAppProperties(
 		String rsaPrivateKeyPassphrase,
 		String flowId,
 		String flowIdV2,
-		String flowIdV3
+		String flowIdV3,
+		boolean flowEncryptionEnabled
 ) {
 }
