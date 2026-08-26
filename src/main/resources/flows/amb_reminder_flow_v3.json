@@ -74,6 +74,7 @@
           {
             "type": "RadioButtonsGroup",
             "name": "amb_menu_option",
+            "label": "Select an option",
             "required": true,
             "data-source": [
               { "id": "fund_now", "title": "I'll fund my account now" },
@@ -148,6 +149,7 @@
           {
             "type": "RadioButtonsGroup",
             "name": "funds_timing_option",
+            "label": "When do you expect the funds?",
             "required": true,
             "data-source": [
               { "id": "within_three_days", "title": "Within 3 days" },
@@ -212,6 +214,7 @@
           {
             "type": "RadioButtonsGroup",
             "name": "cash_flow_option",
+            "label": "How can we assist you?",
             "required": true,
             "data-source": [
               { "id": "remind_me_later", "title": "Remind me later" },
@@ -304,6 +307,7 @@
           {
             "type": "RadioButtonsGroup",
             "name": "info_option",
+            "label": "Choose a topic",
             "required": true,
             "data-source": [
               { "id": "amb_charges", "title": "AMB charges" },
@@ -396,6 +400,7 @@
           {
             "type": "RadioButtonsGroup",
             "name": "churn_reason_option",
+            "label": "What's the main reason?",
             "required": true,
             "data-source": [
               { "id": "salary_moved", "title": "Salary moved elsewhere" },
