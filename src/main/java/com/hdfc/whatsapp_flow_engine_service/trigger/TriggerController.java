@@ -1,14 +1,15 @@
 package com.hdfc.whatsapp_flow_engine_service.trigger;
 
 import com.hdfc.whatsapp_flow_engine_service.config.WhatsAppProperties;
+import com.hdfc.whatsapp_flow_engine_service.flow.FlowRegistry;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -16,9 +17,11 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.client.RestClientResponseException;
 
 /**
- * POST /api/flows/trigger - sends the v1 AMB Reminder Flow to a WhatsApp number.
- * POST /api/flows/trigger-v2 - sends the v2 full in-depth journey Flow instead (see
- * AMB_V2_FLOW_PLAN.md) - a genuinely separate Meta Flow object/Flow ID, not a variant.
+ * POST /api/flows/trigger - sends the v1 AMB Reminder Flow to a WhatsApp number (kept as its
+ * own route since existing callers already use it).
+ * POST /api/flows/trigger/{flowCode} - sends any other registered flow (e.g. {@code /v2}, the
+ * full in-depth journey - see AMB_V2_FLOW_PLAN.md). Adding a flow v3 needs no new method here,
+ * only a new {@link FlowRegistry} entry.
  */
 @RestController
 @RequestMapping("/api/flows")
@@ -28,26 +31,30 @@ public class TriggerController {
 
 	private final FlowMessageSenderService flowMessageSenderService;
 	private final WhatsAppProperties whatsAppProperties;
+	private final FlowRegistry flowRegistry;
 
 	public record TriggerRequest(String to) {
 	}
 
 	@PostMapping("/trigger")
 	public ResponseEntity<Map<String, Object>> trigger(@RequestBody TriggerRequest request) {
-		List<String> missing = baseMissingConfig();
-		if (isBlank(whatsAppProperties.flowId())) missing.add("WA_FLOW_ID");
-		return validateAndSend(request, missing, flowMessageSenderService::send);
+		return triggerFlow("v1", request);
 	}
 
-	@PostMapping("/trigger-v2")
-	public ResponseEntity<Map<String, Object>> triggerV2(@RequestBody TriggerRequest request) {
+	@PostMapping("/trigger/{flowCode}")
+	public ResponseEntity<Map<String, Object>> triggerByCode(@PathVariable String flowCode,
+			@RequestBody TriggerRequest request) {
+		return triggerFlow(flowCode, request);
+	}
+
+	private ResponseEntity<Map<String, Object>> triggerFlow(String flowCode, TriggerRequest request) {
 		List<String> missing = baseMissingConfig();
-		if (isBlank(whatsAppProperties.flowIdV2())) missing.add("WA_FLOW_ID_V2");
-		return validateAndSend(request, missing, flowMessageSenderService::sendV2);
+		if (isBlank(flowRegistry.metaFlowId(flowCode))) missing.add(flowRegistry.metaFlowIdEnvVarName(flowCode));
+		return validateAndSend(request, missing, flowCode);
 	}
 
 	private ResponseEntity<Map<String, Object>> validateAndSend(TriggerRequest request, List<String> missing,
-			Function<String, FlowMessageSenderService.SendResult> sender) {
+			String flowCode) {
 		if (request.to() == null || request.to().isBlank()) {
 			return ResponseEntity.badRequest().body(Map.of("error", "\"to\" is required (E.164 phone number)"));
 		}
@@ -59,7 +66,7 @@ public class TriggerController {
 		}
 
 		try {
-			FlowMessageSenderService.SendResult result = sender.apply(request.to());
+			FlowMessageSenderService.SendResult result = flowMessageSenderService.send(flowCode, request.to());
 			return ResponseEntity.ok(Map.of(
 					"flow_token", result.flowToken(),
 					"meta_response", result.metaResponse()

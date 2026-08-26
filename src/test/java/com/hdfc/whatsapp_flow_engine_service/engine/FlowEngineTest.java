@@ -4,10 +4,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.hdfc.whatsapp_flow_engine_service.entity.FlowSession;
 import com.hdfc.whatsapp_flow_engine_service.entity.FlowSessionStatus;
 import com.hdfc.whatsapp_flow_engine_service.entity.HistoryActionType;
 import com.hdfc.whatsapp_flow_engine_service.repository.FlowNodeHistoryRepository;
+import com.hdfc.whatsapp_flow_engine_service.repository.FlowNodeRepository;
 import com.hdfc.whatsapp_flow_engine_service.repository.FlowSessionRepository;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -32,8 +35,38 @@ class FlowEngineTest {
 	@Autowired
 	private FlowNodeHistoryRepository flowNodeHistoryRepository;
 
+	@Autowired
+	private FlowNodeRepository flowNodeRepository;
+
 	private String newFlowToken() {
 		return "TEST-" + UUID.randomUUID();
+	}
+
+	@Test
+	void initTrustsAnExistingSessionsCurrentNodeOverTheDefaultEntryScreen() {
+		// Mirrors what FlowMessageSenderService.send() does at trigger time: it pre-creates the
+		// flow_session row with current_node_id already pointing at the correct entry node,
+		// before Meta ever calls INIT. init() must trust that over whatever default entry screen
+		// this call happens to be passed (which only reflects which route/path Meta called back
+		// on) - this is the fix that lets one physical webhook route correctly serve any number
+		// of flows for all real, trigger-originated traffic.
+		String flowToken = newFlowToken();
+		Long ambReasonNodeId = flowNodeRepository.findByScreenId("AMB_REASON_SCREEN").orElseThrow().getNodeId();
+		Instant now = Instant.now();
+		flowSessionRepository.save(FlowSession.builder()
+				.flowToken(flowToken)
+				.waId("919999999999")
+				.currentNodeId(ambReasonNodeId)
+				.status(FlowSessionStatus.OPENED)
+				.startedAt(now)
+				.lastInteractionAt(now)
+				.build());
+
+		ScreenResponse response = engine.init(flowToken, "919999999999", "WELCOME_SCREEN");
+
+		assertEquals("AMB_REASON_SCREEN", response.screen(),
+				"the pre-existing session row's current_node_id must win over the route-provided default");
+		assertEquals(FlowSessionStatus.IN_PROGRESS, flowSessionRepository.findById(flowToken).orElseThrow().getStatus());
 	}
 
 	@Test

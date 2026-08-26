@@ -9,21 +9,23 @@ schema, own encryption layer, own trigger endpoint.
 Ships **two independent Flows** side by side: **v1** (the original 2-screen AMB Reminder Flow)
 and **v2** (a full in-depth, 22-screen journey matching chat-bot-service's richer conversational
 script — see [v2: the full in-depth journey](#v2-the-full-in-depth-journey) and
-`AMB_V2_FLOW_PLAN.md`). They're genuinely separate Meta Flow objects/Flow IDs sharing the same
-codebase, encryption keypair, and (optionally) `endpoint_uri` — v1 is untouched by v2's existence.
+`AMB_V2_FLOW_PLAN.md`). They're genuinely separate Meta Flow objects/Flow IDs, registered with
+their own `endpoint_uri`s, sharing the same codebase and encryption keypair — v1 is untouched by
+v2's existence. Adding a third flow needs one new `FlowRegistry` entry, not new controller code —
+see [One webhook route serving many flows](#one-webhook-route-serving-many-flows).
 
 ## Overview
 
 ```
 Meta Cloud API
       │
-      ├── POST /webhook/flow   (encrypted, Flow's own endpoint_uri)  ─┐
-      │      INIT / data_exchange / BACK / ping                       │  drives screen-to-screen
-      │                                                                │  navigation
-      ├── POST /webhook        (plain, classic messaging webhook)    ─┘  + records completion
-      │      nfm_reply → terminal screen's "complete" action
-      │
-      └── POST /api/flows/trigger   (internal, not called by Meta)
+      ├── POST /webhook/flow[/{flowCode}]   (encrypted, each Flow's own endpoint_uri)  ─┐
+      │      INIT / data_exchange / BACK / ping                                         │  drives
+      │                                                                                  │  screen
+      ├── POST /webhook        (plain, classic messaging webhook)                      ─┘  nav +
+      │      nfm_reply → terminal screen's "complete" action                               records
+      │                                                                                     completion
+      └── POST /api/flows/trigger[/{flowCode}]   (internal, not called by Meta)
              sends the Flow message to a WhatsApp number
 ```
 
@@ -102,18 +104,40 @@ landing on an ack. See `AMB_V2_FLOW_PLAN.md` for the full screen-by-screen desig
   `amb_reason`-keyed match, which can't generalize past one level. v1's payloads never carry this
   field, so v1 falls straight through to its original, unchanged logic.
 - **v1 and v2 need two different `endpoint_uri`s** — `/webhook/flow` (v1) and
-  `/webhook/flow/v2` (v2), both on `WhatsAppFlowController`. A real Meta INIT request does **not**
-  carry a `screen` field (only `data_exchange`/`BACK` do, confirmed by WhatsApp Manager's Test UI
-  rejecting a screen id absent from that Flow's routing_model when this was previously resolved
-  from the body instead), so there is no way to tell v1 and v2 INITs apart from the request
-  content alone — the **path** is what disambiguates which entry screen (`WELCOME_SCREEN` vs
-  `FULL_WELCOME_SCREEN`) an INIT resolves to. Trying to share one `endpoint_uri` between them
-  will render the wrong Flow's entry screen.
-- **Triggering v2**: `POST /api/flows/trigger-v2` (see [API endpoints](#api-endpoints)) — needs
+  `/webhook/flow/v2` (v2), both handled by `WhatsAppFlowController` (one generic
+  `/webhook/flow/{flowCode}` route plus the bare `/webhook/flow` alias for v1 - see
+  `FlowRegistry`). A real Meta INIT request does **not** carry a `screen` field (only
+  `data_exchange`/`BACK` do, confirmed by WhatsApp Manager's Test UI rejecting a screen id absent
+  from that Flow's routing_model when this was previously resolved from the body instead), so
+  there is no way to tell v1 and v2 INITs apart from the request content alone when there's no
+  `flow_session` row yet - the **path** is what disambiguates which entry screen (`WELCOME_SCREEN`
+  vs `FULL_WELCOME_SCREEN`) that case falls back to. Trying to share one `endpoint_uri` between
+  them would only matter for that no-row case (WhatsApp Manager's own Preview/Test button); see
+  [One webhook route serving many flows](#one-webhook-route-serving-many-flows) below for why real
+  traffic doesn't depend on the path at all.
+- **Triggering v2**: `POST /api/flows/trigger/v2` (see [API endpoints](#api-endpoints)) — needs
   its own `WA_FLOW_ID_V2`, a genuinely separate Flow object created/published in WhatsApp Manager
   against `amb_reminder_flow_v2.json`, with its `endpoint_uri` set to `.../webhook/flow/v2` (not
   the same URL as v1). The encryption keypair and `app-secret` are shared as-is (Meta registers
   those per phone number, not per Flow).
+
+### One webhook route serving many flows
+
+`flow_token` is minted by **us**, not Meta — `FlowMessageSenderService.send()` writes the
+`flow_session` row (with `current_node_id` already pointing at the right entry node for whichever
+flow was just triggered) *before* the trigger message is even sent. Meta only ever echoes
+`flow_token` back on every later INIT/data_exchange/BACK/`nfm_reply` call; it never repeats which
+Flow ID it belongs to. So by the time INIT arrives, `FlowEngine.init()` can — and does — trust that
+pre-existing row's `current_node_id` instead of a per-route default. That default (resolved via
+`FlowRegistry`, keyed off the URL path) is only ever used as a **fallback** for the one case with
+no such row: WhatsApp Manager's own Preview/Test button, which mints its own synthetic
+`flow_token` out of band.
+
+Net effect: for every real, trigger-originated session, which of the registered webhook paths Meta
+happens to call back on no longer affects correctness at all. Adding a new flow (v3, ...) needs
+one new `FlowRegistry` entry (`entryScreenId`, `metaFlowId` accessor, env var name) — no new
+controller method, no new engine branching. `TriggerController`/`FlowMessageSenderService` are
+generalized the same way, via `POST /api/flows/trigger/{flowCode}`.
 - **Accepted simplification**: `FULL_FUNDS_TIMING_SCREEN` and `FULL_CALLBACK_CONFIRM_SCREEN` are
   each reachable from two different parent screens, but `back_target_node_id` is a single static
   value (same simplification v1 already made) — each just picks one fixed back target.
@@ -190,10 +214,10 @@ App starts on `:8081` (deliberately different from `chat-bot-service`/`Flow-Serv
 | Endpoint | Purpose |
 |---|---|
 | `POST /webhook/flow` | Encrypted Flow data-endpoint for **v1** (Meta calls this) |
-| `POST /webhook/flow/v2` | Same, for **v2** — a distinct `endpoint_uri` registered against the separate v2 Flow object |
+| `POST /webhook/flow/{flowCode}` | Same, for any other flow (e.g. `/v2`) — a distinct `endpoint_uri` registered against that Flow object; see [FlowRegistry](#one-webhook-route-serving-many-flows) |
 | `GET` / `POST /webhook` | Classic messaging webhook — verification handshake + `nfm_reply` completion (Meta calls this) |
 | `POST /api/flows/trigger` | `{"to": "<E.164>"}` → sends the v1 Flow message, mints `flow_token` |
-| `POST /api/flows/trigger-v2` | Same body, sends the v2 (full in-depth) Flow instead — needs `WA_FLOW_ID_V2` |
+| `POST /api/flows/trigger/{flowCode}` | Same body, sends any other registered flow instead (e.g. `/v2` — needs `WA_FLOW_ID_V2`) |
 | `GET /api/flow-sessions/{flowToken}/history` | Full `flow_node_history` for one session |
 | `GET /actuator/health` | Ops health check |
 | `GET /swagger-ui/index.html` | OpenAPI UI for the two endpoints above |
@@ -280,18 +304,21 @@ sibling project in this repo.
 ./mvnw test
 ```
 
-- `FlowEngineTest` (13 tests) — v1: full screen-graph traversal, back navigation,
+- `FlowEngineTest` (14 tests) — v1: full screen-graph traversal, back navigation,
   fallback-session edge cases (no prior trigger call, no `wa_id`, stale context from a reused
-  `flow_token`), history recording.
+  `flow_token`), history recording, and `initTrustsAnExistingSessionsCurrentNodeOverTheDefaultEntryScreen`
+  — the regression test for the one-webhook-route-per-many-flows fix: pre-creates a `flow_session`
+  row (mirroring what `FlowMessageSenderService.send()` does at trigger time) and proves `init()`
+  resolves the entry screen from that row, not from whatever default the route passed in.
 - `FlowEngineV2Test` (10 tests) — v2: all 5 branches end-to-end, simulated-action fields
   (`payment_link`/`reminder_date`/`callback_id`/etc.) landing in the response, shared screens
   reachable from both parents, `outcome_screen`-based completion routing.
 - `FlowSeederTest` (2 tests) — v1 and v2 both seed, and re-running the seeder doesn't duplicate
   either flow's rows.
-- `WhatsAppFlowControllerInitTest` (2 tests) — full encrypted controller round trip proving INIT
-  resolves the entry screen from the request's own `screen` field (both `WELCOME_SCREEN` and
-  `FULL_WELCOME_SCREEN` correctly reachable through the same endpoint) rather than the old
-  hardcoded default.
+- `WhatsAppFlowControllerInitTest` (2 tests) — full encrypted controller round trip sending **no**
+  `screen` field at all (matching what a real INIT actually looks like) and proving the entry
+  screen is decided purely by which path was called (`/webhook/flow` → `WELCOME_SCREEN`,
+  `/webhook/flow/v2` → `FULL_WELCOME_SCREEN`) when no `flow_session` row exists yet.
 - `FlowEncryptionServiceTest` (2 tests) — full encrypt/decrypt round trip playing Meta's side,
   flipped-IV response verification, garbage-input rejection.
 

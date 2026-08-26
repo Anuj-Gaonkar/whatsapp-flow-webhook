@@ -4,6 +4,7 @@ import com.hdfc.whatsapp_flow_engine_service.crypto.FlowDecryptionException;
 import com.hdfc.whatsapp_flow_engine_service.crypto.FlowEncryptionService;
 import com.hdfc.whatsapp_flow_engine_service.engine.FlowEngine;
 import com.hdfc.whatsapp_flow_engine_service.engine.ScreenResponse;
+import com.hdfc.whatsapp_flow_engine_service.flow.FlowRegistry;
 import com.hdfc.whatsapp_flow_engine_service.security.WhatsAppSignatureVerifier;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -12,6 +13,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -26,13 +28,20 @@ import tools.jackson.databind.ObjectMapper;
  * WhatsAppMessagingWebhookController: this is a Flow's own {@code endpoint_uri} (set via
  * PATCH /{flow-id} on the Flow object), not the regular Cloud API messaging webhook.
  *
- * <p>Serves both v1 ({@code POST /webhook/flow}) and v2 ({@code POST /webhook/flow/v2}) - two
- * distinct paths, not one shared one. A real Meta INIT request does NOT carry a "screen" field
- * (unlike data_exchange/BACK, confirmed by WhatsApp Manager's own Test UI rejecting a screen id
- * that isn't in that Flow's routing_model when it was previously assumed to), so there is no way
- * to tell v1 and v2 INITs apart from the request body alone - the two Flow objects must be
- * registered with two different {@code endpoint_uri}s, and the path itself is what disambiguates
- * which entry screen an INIT resolves to.
+ * <p>Serves both v1 ({@code POST /webhook/flow}) and any other flow ({@code POST
+ * /webhook/flow/{flowCode}}, e.g. {@code /v2}) - distinct paths, not one shared one, and that's
+ * still required: a real Meta INIT request does NOT carry a "screen" field (unlike
+ * data_exchange/BACK, confirmed by WhatsApp Manager's own Test UI rejecting a screen id that
+ * isn't in that Flow's routing_model when it was previously assumed to), so WhatsApp Manager's
+ * own "Preview"/Test button - which opens a Flow directly with a synthetic flow_token and no
+ * flow_session row behind it - has no signal except the path to know which flow's default entry
+ * screen to fall back to. See {@link FlowRegistry} for that per-path default.
+ *
+ * <p>For every REAL session (always opened via {@code POST /api/flows/trigger/{flowCode}}), the
+ * path doesn't actually matter for correctness any more: {@link FlowEngine#init} trusts the
+ * {@code flow_session} row's own {@code current_node_id} (already correct, written at trigger
+ * time) over whatever default this controller passes in. So adding a new flow only means one new
+ * {@link FlowRegistry} entry - never a new controller method here.
  *
  * <p>Per Meta's contract: this always returns HTTP 200 with an encrypted body, EXCEPT for
  * signature verification failure or decryption failure - those are the only two cases that
@@ -51,26 +60,30 @@ public class WhatsAppFlowController {
 	private static final int SIGNATURE_INVALID_STATUS = 432;
 	private static final int DECRYPTION_FAILED_STATUS = 421;
 
-	private static final String ENTRY_SCREEN_ID_V1 = "WELCOME_SCREEN";
-	private static final String ENTRY_SCREEN_ID_V2 = "FULL_WELCOME_SCREEN";
-
 	private final WhatsAppSignatureVerifier signatureVerifier;
 	private final FlowEncryptionService encryptionService;
 	private final FlowEngine flowEngine;
+	private final FlowRegistry flowRegistry;
 	private final ObjectMapper objectMapper;
 
+	// Bare /webhook/flow is v1's already-registered endpoint_uri - kept as its own mapping
+	// (rather than folding "v1" into the {flowCode} path below) so it never has to be
+	// re-registered in WhatsApp Manager.
 	@PostMapping(produces = MediaType.TEXT_PLAIN_VALUE)
 	public ResponseEntity<String> handle(
 			@RequestBody String rawBody,
 			@RequestHeader(value = "X-Hub-Signature-256", required = false) String signature) {
-		return process(rawBody, signature, ENTRY_SCREEN_ID_V1);
+		return process(rawBody, signature, flowRegistry.entryScreenId("v1"));
 	}
 
-	@PostMapping(value = "/v2", produces = MediaType.TEXT_PLAIN_VALUE)
-	public ResponseEntity<String> handleV2(
+	// Any other flow's endpoint_uri, e.g. /webhook/flow/v2 - one flow_code path variable, no new
+	// method needed per flow (see FlowRegistry).
+	@PostMapping(value = "/{flowCode}", produces = MediaType.TEXT_PLAIN_VALUE)
+	public ResponseEntity<String> handleByCode(
+			@PathVariable String flowCode,
 			@RequestBody String rawBody,
 			@RequestHeader(value = "X-Hub-Signature-256", required = false) String signature) {
-		return process(rawBody, signature, ENTRY_SCREEN_ID_V2);
+		return process(rawBody, signature, flowRegistry.entryScreenId(flowCode));
 	}
 
 	private ResponseEntity<String> process(String rawBody, String signature, String entryScreenId) {

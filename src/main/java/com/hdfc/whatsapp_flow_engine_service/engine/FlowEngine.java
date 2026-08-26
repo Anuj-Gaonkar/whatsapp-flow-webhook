@@ -58,26 +58,41 @@ public class FlowEngine {
 
 	/**
 	 * Handles Meta's first call for a Flow instance. Normally the {@code flow_session} row
-	 * already exists (created {@code OPENED} by {@code POST /api/flows/trigger} when the Flow
-	 * message was sent) and this just moves it to the entry screen and flips it {@code
-	 * IN_PROGRESS}. If no matching session is found - the Flow was opened outside this
-	 * service's own trigger (e.g. Meta's own preview tool) - a fallback session is created
-	 * instead, so the interaction isn't silently dropped. Same fallback-session precedent as
-	 * Flow-Service's FlowSessionService.recordStep().
+	 * already exists (created {@code OPENED} by {@code POST /api/flows/trigger*} when the Flow
+	 * message was sent), with {@code current_node_id} already pointing at the correct entry node
+	 * for whichever flow was actually triggered - so that row is trusted over {@code
+	 * defaultEntryScreenId}, which only reflects which route Meta happened to call back on. This
+	 * is what lets one physical webhook route correctly serve any number of flows for all real,
+	 * trigger-originated traffic, with no per-flow branching needed here at all.
+	 *
+	 * <p>If no matching session is found - the Flow was opened outside this service's own
+	 * trigger (WhatsApp Manager's own "Preview"/Test button mints its own synthetic flow_token
+	 * with no row behind it) - a fallback session is created at {@code defaultEntryScreenId}
+	 * instead, so the interaction isn't silently dropped. That default is the one remaining
+	 * per-flow-route piece of this method: it's resolved from the URL path Meta actually called
+	 * (see WhatsAppFlowController / FlowRegistry), since Preview gives no other signal. Same
+	 * fallback-session precedent as Flow-Service's FlowSessionService.recordStep().
 	 */
 	@Transactional
-	public ScreenResponse init(String flowToken, String waId, String entryScreenId) {
-		FlowNode entryNode = loadNodeByScreenId(entryScreenId);
+	public ScreenResponse init(String flowToken, String waId, String defaultEntryScreenId) {
 		Instant now = Instant.now();
+		Optional<FlowSession> existing = flowSessionRepository.findById(flowToken);
 
-		FlowSession session = flowSessionRepository.findById(flowToken).orElseGet(() -> {
-			log.warn("No flow_session found for flow_token={} on INIT; creating a fallback session", flowToken);
-			return FlowSession.builder()
+		FlowSession session;
+		FlowNode entryNode;
+		if (existing.isPresent()) {
+			session = existing.get();
+			entryNode = loadNodeById(session.getCurrentNodeId());
+		} else {
+			log.warn("No flow_session found for flow_token={} on INIT; creating a fallback session at {}",
+					flowToken, defaultEntryScreenId);
+			entryNode = loadNodeByScreenId(defaultEntryScreenId);
+			session = FlowSession.builder()
 					.flowToken(flowToken)
 					.waId(resolveWaId(waId))
 					.startedAt(now)
 					.build();
-		});
+		}
 		session.setCurrentNodeId(entryNode.getNodeId());
 		session.setStatus(FlowSessionStatus.IN_PROGRESS);
 		session.setLastInteractionAt(now);
