@@ -4,6 +4,12 @@
 see the README's [v2: the full in-depth journey](README.md#v2-the-full-in-depth-journey) section
 for the short version and current config/endpoint reference.
 
+**Superseded since this was written:** `/api/flows/trigger-v2` below is now `POST
+/api/flows/trigger/v2` and `FlowMessageSenderService.sendV2(waId)` is now the generic
+`send(flowCode, waId)` — both routes/methods were generalized to a `FlowRegistry`-driven
+`{flowCode}` pattern so a third flow (v3, since added — see the README) needed zero new
+controller code. The design/branching decisions below are otherwise unchanged and accurate.
+
 ## Context
 
 `whatsapp-flow-engine-service` originally implemented only a flat, 2-hop version of the AMB
