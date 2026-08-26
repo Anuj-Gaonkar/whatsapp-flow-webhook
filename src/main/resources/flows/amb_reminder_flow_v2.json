@@ -180,6 +180,7 @@
       "layout": {
         "type": "SingleColumnLayout",
         "children": [
+          { "type": "TextHeading", "text": "Got It" },
           { "type": "TextBody", "text": "Thank you for letting us know." },
           {
             "type": "Footer",
@@ -268,6 +269,7 @@
       "layout": {
         "type": "SingleColumnLayout",
         "children": [
+          { "type": "TextHeading", "text": "Thank You" },
           { "type": "TextBody", "text": "We understand situations can be challenging." },
           {
             "type": "Footer",
@@ -384,6 +386,7 @@
       "layout": {
         "type": "SingleColumnLayout",
         "children": [
+          { "type": "TextHeading", "text": "Happy to Help" },
           { "type": "TextBody", "text": "No worries. Let us help you understand." },
           {
             "type": "Footer",
@@ -503,6 +506,7 @@
       "layout": {
         "type": "SingleColumnLayout",
         "children": [
+          { "type": "TextHeading", "text": "We Hear You" },
           { "type": "TextBody", "text": "We're sorry to hear that." },
           {
             "type": "Footer",
@@ -577,6 +581,7 @@
       "layout": {
         "type": "SingleColumnLayout",
         "children": [
+          { "type": "TextHeading", "text": "One More Thing" },
           { "type": "TextBody", "text": "Please tell us more." },
           {
             "type": "TextInput",
@@ -604,6 +609,7 @@
       "layout": {
         "type": "SingleColumnLayout",
         "children": [
+          { "type": "TextHeading", "text": "Request a Callback" },
           {
             "type": "TextBody",
             "text": "Thank you for your response. Request a callback from the branch."
