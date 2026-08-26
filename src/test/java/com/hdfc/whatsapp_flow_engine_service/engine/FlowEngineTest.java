@@ -225,6 +225,22 @@ class FlowEngineTest {
 	}
 
 	@Test
+	void dataExchangeWithNoPriorSessionAtAllStillWorksInsteadOfThrowingUnknownFlowSession() {
+		// Mirrors what WhatsApp Manager's Preview can do: render a static entry screen straight
+		// from the Flow JSON with no INIT round trip at all, so the first call we ever see for a
+		// token is a data_exchange - this used to throw IllegalArgumentException("Unknown flow
+		// session ...") since dataExchange() had no fallback-session handling, unlike init()/
+		// completeSession().
+		String flowToken = newFlowToken();
+
+		ScreenResponse response = engine.dataExchange(flowToken, "WELCOME_SCREEN", Map.of());
+
+		assertEquals("AMB_REASON_SCREEN", response.screen());
+		FlowSessionStatus status = flowSessionRepository.findById(flowToken).orElseThrow().getStatus();
+		assertEquals(FlowSessionStatus.IN_PROGRESS, status);
+	}
+
+	@Test
 	void completeSessionWithNoPriorSessionAtAllStillResolvesTheCorrectTerminalScreen() {
 		// No init()/dataExchange() call for this flow_token at all - exercises the fallback
 		// branch where current_node_id would otherwise have no value to fall back on.

@@ -113,12 +113,32 @@ public class FlowEngine {
 	 * Handles a screen tap. Matches the submitted payload against the current screen's
 	 * outgoing {@link FlowTransition} rows, merges the payload into the session's context, and
 	 * moves {@code current_node_id} to whichever screen the match resolves to.
+	 *
+	 * <p>Same fallback-session precedent as {@link #init} and {@link #completeSession}: normally
+	 * a row already exists (created by INIT, or by the trigger call before that), but WhatsApp
+	 * Manager's own Preview can render a static entry screen straight from the Flow JSON with no
+	 * INIT round trip at all when that screen needs no dynamic data - so the very first call we
+	 * ever see for a token can be a data_exchange, not an INIT. Without this, that legitimately
+	 * unseen-before token 500s with "Unknown flow session" instead of just being treated as
+	 * starting fresh from whichever screen it says it's on.
 	 */
 	@Transactional
 	public ScreenResponse dataExchange(String flowToken, String screenId, Map<String, Object> formData) {
-		FlowSession session = loadSession(flowToken);
 		FlowNode current = loadNodeByScreenId(screenId);
-		session.setLastInteractionAt(Instant.now());
+		Instant now = Instant.now();
+
+		FlowSession session = flowSessionRepository.findById(flowToken).orElseGet(() -> {
+			log.warn("No flow_session found for flow_token={} on data_exchange (screen={}); creating a "
+					+ "fallback session", flowToken, screenId);
+			return FlowSession.builder()
+					.flowToken(flowToken)
+					.waId(resolveWaId(null))
+					.currentNodeId(current.getNodeId())
+					.status(FlowSessionStatus.OPENED)
+					.startedAt(now)
+					.build();
+		});
+		session.setLastInteractionAt(now);
 		if (session.getStatus() == FlowSessionStatus.OPENED) {
 			session.setStatus(FlowSessionStatus.IN_PROGRESS);
 		}

@@ -138,6 +138,13 @@ happens to call back on no longer affects correctness at all. Adding a new flow 
 one new `FlowRegistry` entry (`entryScreenId`, `metaFlowId` accessor, env var name) — no new
 controller method, no new engine branching. `TriggerController`/`FlowMessageSenderService` are
 generalized the same way, via `POST /api/flows/trigger/{flowCode}`.
+
+**Another WhatsApp Manager Preview quirk found alongside this**: Preview can render a Flow's
+static entry screen straight from the JSON with no `INIT` round trip at all (nothing dynamic to
+fetch for it) — so the very first call we ever see for a token can be a `data_exchange`, not an
+`INIT`. `dataExchange()` had no fallback-session handling (unlike `init()`/`completeSession()`,
+which both already tolerate "no row yet"), so this 500'd with `Unknown flow session`. Fixed the
+same way: a missing row is treated as starting fresh from whichever screen the call says it's on.
 - **Accepted simplification**: `FULL_FUNDS_TIMING_SCREEN` and `FULL_CALLBACK_CONFIRM_SCREEN` are
   each reachable from two different parent screens, but `back_target_node_id` is a single static
   value (same simplification v1 already made) — each just picks one fixed back target.
@@ -304,12 +311,14 @@ sibling project in this repo.
 ./mvnw test
 ```
 
-- `FlowEngineTest` (14 tests) — v1: full screen-graph traversal, back navigation,
+- `FlowEngineTest` (15 tests) — v1: full screen-graph traversal, back navigation,
   fallback-session edge cases (no prior trigger call, no `wa_id`, stale context from a reused
-  `flow_token`), history recording, and `initTrustsAnExistingSessionsCurrentNodeOverTheDefaultEntryScreen`
-  — the regression test for the one-webhook-route-per-many-flows fix: pre-creates a `flow_session`
-  row (mirroring what `FlowMessageSenderService.send()` does at trigger time) and proves `init()`
-  resolves the entry screen from that row, not from whatever default the route passed in.
+  `flow_token`, and a `data_exchange` arriving with no prior session row at all - see WhatsApp
+  Manager's Preview quirk below), history recording, and
+  `initTrustsAnExistingSessionsCurrentNodeOverTheDefaultEntryScreen` — the regression test for the
+  one-webhook-route-per-many-flows fix: pre-creates a `flow_session` row (mirroring what
+  `FlowMessageSenderService.send()` does at trigger time) and proves `init()` resolves the entry
+  screen from that row, not from whatever default the route passed in.
 - `FlowEngineV2Test` (10 tests) — v2: all 5 branches end-to-end, simulated-action fields
   (`payment_link`/`reminder_date`/`callback_id`/etc.) landing in the response, shared screens
   reachable from both parents, `outcome_screen`-based completion routing.
