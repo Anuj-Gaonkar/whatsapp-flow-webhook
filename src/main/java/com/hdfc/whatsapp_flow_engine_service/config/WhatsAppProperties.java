@@ -23,6 +23,13 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * {@code endpoint_uri} - only the Flow ID and entry screen differ per flow_code, resolved via
  * {@link com.hdfc.whatsapp_flow_engine_service.flow.FlowRegistry}.
  *
+ * <p>{@code flowMode}/{@code flowModeV2}/{@code flowModeV3} (default {@code "published"}) is the
+ * {@code mode} declared on the trigger send-message call for that flow_code - Meta rejects the
+ * call outright (131009: "Sending a flow in a draft state requires setting the mode to 'draft'")
+ * if a Flow is still in Draft state in WhatsApp Manager and this doesn't say {@code "draft"}. Flip
+ * the relevant one while iterating on a not-yet-published Flow; back to (or leave at) {@code
+ * published} once you actually publish it there.
+ *
  * <p>{@code flowEncryptionEnabled} (default true) is a dev/integration escape hatch: when
  * false, WhatsAppFlowController accepts and returns PLAIN JSON on every {@code /webhook/flow*}
  * route instead of Meta's encrypted contract, and skips X-Hub-Signature-256 verification too
@@ -46,6 +53,9 @@ public record WhatsAppProperties(
 		String flowId,
 		String flowIdV2,
 		String flowIdV3,
+		String flowMode,
+		String flowModeV2,
+		String flowModeV3,
 		boolean flowEncryptionEnabled
 ) {
 }

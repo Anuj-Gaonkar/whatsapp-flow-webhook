@@ -58,6 +58,13 @@ whatsapp:
   # ack-then-NavigationList pairs). Create/publish separately, then set this. Triggered via
   # POST /api/flows/trigger/v3.
   flow-id-v3: ${WA_FLOW_ID_V3:}
+  # "draft" or "published" per flow_code - must match that Flow object's actual state in WhatsApp
+  # Manager, or the trigger call fails with 131009 ("Sending a flow in a draft state requires
+  # setting the mode to 'draft'"). Flip to draft while iterating on a not-yet-published Flow; back
+  # to published (the default) once you hit Publish on it there.
+  flow-mode: ${WA_FLOW_MODE:published}
+  flow-mode-v2: ${WA_FLOW_MODE_V2:published}
+  flow-mode-v3: ${WA_FLOW_MODE_V3:published}
   # Dev/integration escape hatch - leave true for a real Meta-registered Flow. When false,
   # every /webhook/flow* route (v1, v2, v3, ...) accepts and returns PLAIN JSON instead of Meta's
   # encrypted contract, and skips X-Hub-Signature-256 verification too (tied to the same flag).

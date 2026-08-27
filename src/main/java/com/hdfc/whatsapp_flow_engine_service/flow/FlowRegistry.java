@@ -21,13 +21,16 @@ import org.springframework.stereotype.Component;
 public class FlowRegistry {
 
 	public record FlowDefinition(String entryScreenId, Function<WhatsAppProperties, String> metaFlowId,
-			String metaFlowIdEnvVarName) {
+			String metaFlowIdEnvVarName, Function<WhatsAppProperties, String> mode) {
 	}
 
 	private static final Map<String, FlowDefinition> FLOWS = Map.of(
-			"v1", new FlowDefinition("WELCOME_SCREEN", WhatsAppProperties::flowId, "WA_FLOW_ID"),
-			"v2", new FlowDefinition("FULL_WELCOME_SCREEN", WhatsAppProperties::flowIdV2, "WA_FLOW_ID_V2"),
-			"v3", new FlowDefinition("PRO_WELCOME_SCREEN", WhatsAppProperties::flowIdV3, "WA_FLOW_ID_V3"));
+			"v1", new FlowDefinition("WELCOME_SCREEN", WhatsAppProperties::flowId, "WA_FLOW_ID",
+					WhatsAppProperties::flowMode),
+			"v2", new FlowDefinition("FULL_WELCOME_SCREEN", WhatsAppProperties::flowIdV2, "WA_FLOW_ID_V2",
+					WhatsAppProperties::flowModeV2),
+			"v3", new FlowDefinition("PRO_WELCOME_SCREEN", WhatsAppProperties::flowIdV3, "WA_FLOW_ID_V3",
+					WhatsAppProperties::flowModeV3));
 
 	private final WhatsAppProperties properties;
 
@@ -48,6 +51,17 @@ public class FlowRegistry {
 	/** The env var name backing {@link #metaFlowId}, for missing-config error messages. */
 	public String metaFlowIdEnvVarName(String flowCode) {
 		return definition(flowCode).metaFlowIdEnvVarName();
+	}
+
+	/**
+	 * {@code "draft"} or {@code "published"} - which version of this flow_code's Meta Flow object
+	 * to send. Meta rejects the trigger call outright (131009: "Sending a flow in a draft state
+	 * requires setting the mode to 'draft'") if this doesn't match the Flow's actual state in
+	 * WhatsApp Manager, so flip the relevant env var while iterating on a not-yet-published Flow,
+	 * then back to {@code published} (or unset - that's the default) once you actually publish it.
+	 */
+	public String mode(String flowCode) {
+		return definition(flowCode).mode().apply(properties);
 	}
 
 	private FlowDefinition definition(String flowCode) {

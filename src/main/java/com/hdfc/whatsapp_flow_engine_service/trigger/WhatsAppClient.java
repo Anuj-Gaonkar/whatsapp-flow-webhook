@@ -38,7 +38,8 @@ public class WhatsAppClient {
 	 * (rather than hardcoded to v1's WELCOME_SCREEN/flow-id) so the same client sends both the v1
 	 * and v2 Flows - see FlowMessageSenderService.
 	 */
-	public Map<String, Object> sendFlow(String to, String flowToken, String metaFlowId, String entryScreenId) {
+	public Map<String, Object> sendFlow(String to, String flowToken, String metaFlowId, String entryScreenId,
+			String mode) {
 		Map<String, Object> body = Map.of(
 				"messaging_product", "whatsapp",
 				"to", to,
@@ -54,6 +55,9 @@ public class WhatsAppClient {
 										"flow_id", metaFlowId,
 										"flow_cta", "Review AMB",
 										"flow_action", "navigate",
+										// Must match the Flow object's actual Draft/Published state in WhatsApp
+										// Manager - see WhatsAppProperties.flowMode.
+										"mode", mode,
 										// "data" round-trips back to us verbatim on Meta's INIT call (the data
 								// endpoint's very first request never carries a phone number on its own) -
 								// this is how FlowEngine.init() knows which customer opened the Flow.

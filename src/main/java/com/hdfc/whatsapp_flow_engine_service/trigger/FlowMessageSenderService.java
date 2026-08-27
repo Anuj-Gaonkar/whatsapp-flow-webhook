@@ -33,6 +33,7 @@ public class FlowMessageSenderService {
 	public SendResult send(String flowCode, String waId) {
 		String entryScreenId = flowRegistry.entryScreenId(flowCode);
 		String metaFlowId = flowRegistry.metaFlowId(flowCode);
+		String mode = flowRegistry.mode(flowCode);
 		String flowToken = UUID.randomUUID().toString();
 		Instant now = Instant.now();
 
@@ -49,7 +50,7 @@ public class FlowMessageSenderService {
 				.lastInteractionAt(now)
 				.build());
 
-		Map<String, Object> metaResponse = whatsAppClient.sendFlow(waId, flowToken, metaFlowId, entryScreenId);
+		Map<String, Object> metaResponse = whatsAppClient.sendFlow(waId, flowToken, metaFlowId, entryScreenId, mode);
 		return new SendResult(flowToken, metaResponse);
 	}
 
