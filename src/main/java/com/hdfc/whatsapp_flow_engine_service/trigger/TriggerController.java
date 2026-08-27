@@ -9,7 +9,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -17,11 +16,14 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.client.RestClientResponseException;
 
 /**
- * POST /api/flows/trigger - sends the v1 AMB Reminder Flow to a WhatsApp number (kept as its
- * own route since existing callers already use it).
- * POST /api/flows/trigger/{flowCode} - sends any other registered flow (e.g. {@code /v2}, the
- * full in-depth journey - see AMB_V2_FLOW_PLAN.md). Adding a flow v3 needs no new method here,
- * only a new {@link FlowRegistry} entry.
+ * POST /api/flows/trigger - the single endpoint for sending ANY registered flow. Which one is
+ * picked is driven entirely by the request body's {@code flowCode} (defaults to {@code "v1"}
+ * when omitted, so any existing caller that never sends it keeps working unchanged) - never by
+ * the URL, so triggering a new flow (v3, v4, ...) needs no new route here, only a new
+ * {@link FlowRegistry} entry. This mirrors {@link
+ * com.hdfc.whatsapp_flow_engine_service.flowapi.WhatsAppFlowController}'s bare {@code
+ * /webhook/flow} - see that class's javadoc for why the data-endpoint side can be a single URL
+ * too once every Flow's {@code endpoint_uri} is pointed at it.
  */
 @RestController
 @RequestMapping("/api/flows")
@@ -29,27 +31,25 @@ import org.springframework.web.client.RestClientResponseException;
 @Slf4j
 public class TriggerController {
 
+	private static final String DEFAULT_FLOW_CODE = "v1";
+
 	private final FlowMessageSenderService flowMessageSenderService;
 	private final WhatsAppProperties whatsAppProperties;
 	private final FlowRegistry flowRegistry;
 
-	public record TriggerRequest(String to) {
+	public record TriggerRequest(String to, String flowCode) {
 	}
 
 	@PostMapping("/trigger")
 	public ResponseEntity<Map<String, Object>> trigger(@RequestBody TriggerRequest request) {
-		return triggerFlow("v1", request);
-	}
+		String flowCode = isBlank(request.flowCode()) ? DEFAULT_FLOW_CODE : request.flowCode();
 
-	@PostMapping("/trigger/{flowCode}")
-	public ResponseEntity<Map<String, Object>> triggerByCode(@PathVariable String flowCode,
-			@RequestBody TriggerRequest request) {
-		return triggerFlow(flowCode, request);
-	}
-
-	private ResponseEntity<Map<String, Object>> triggerFlow(String flowCode, TriggerRequest request) {
 		List<String> missing = baseMissingConfig();
-		if (isBlank(flowRegistry.metaFlowId(flowCode))) missing.add(flowRegistry.metaFlowIdEnvVarName(flowCode));
+		try {
+			if (isBlank(flowRegistry.metaFlowId(flowCode))) missing.add(flowRegistry.metaFlowIdEnvVarName(flowCode));
+		} catch (IllegalArgumentException e) {
+			return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+		}
 		return validateAndSend(request, missing, flowCode);
 	}
 
