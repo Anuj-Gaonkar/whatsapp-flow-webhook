@@ -148,8 +148,9 @@ Net effect: for every real, trigger-originated session, which of the registered 
 happens to call back on no longer affects correctness at all. Adding a new flow (v3, ...) needs
 one new `FlowRegistry` entry (`entryScreenId`, `metaFlowId` accessor, env var name) — no new
 controller method, no new engine branching. `TriggerController` is a single route the same way:
-`POST /api/flows/trigger` takes `flowCode` in the request body (defaults to `"v1"` when omitted),
-not in the URL — so triggering a fourth flow needs zero new endpoints on either side.
+`POST /api/flows/trigger` takes `flowCode` in the request body (defaults to `"v2"` when omitted —
+v2 is the only Flow object actually deployed on this WABA account), not in the URL — so triggering
+a fourth flow needs zero new endpoints on either side.
 
 **Practical upshot once you're testing against a real, verified WABA number** (rather than
 WhatsApp Manager's Preview button): you can point *every* Flow object's `endpoint_uri` at the
@@ -307,7 +308,7 @@ App starts on `:8081` (deliberately different from `chat-bot-service`/`Flow-Serv
 | `POST /webhook/flow` | Encrypted Flow data-endpoint for **v1** (Meta calls this) |
 | `POST /webhook/flow/{flowCode}` | Same, for any other flow (`/v2`, `/v3`) — a distinct `endpoint_uri` registered against that Flow object; see [FlowRegistry](#one-webhook-route-serving-many-flows) |
 | `GET` / `POST /webhook` | Classic messaging webhook — verification handshake + `nfm_reply` completion (Meta calls this) |
-| `POST /api/flows/trigger` | `{"to": "<E.164>", "flowCode": "v2"}` → sends that flow's message, mints `flow_token`. `flowCode` defaults to `"v1"` when omitted — one route for every flow, see [One webhook route serving many flows](#one-webhook-route-serving-many-flows) |
+| `POST /api/flows/trigger` | `{"to": "<E.164>", "flowCode": "v2"}` → sends that flow's message, mints `flow_token`. `flowCode` defaults to `"v2"` when omitted — one route for every flow, see [One webhook route serving many flows](#one-webhook-route-serving-many-flows) |
 | `GET /api/flow-sessions/{flowToken}/history` | Full `flow_node_history` for one session |
 | `GET /actuator/health` | Ops health check |
 | `GET /swagger-ui/index.html` | OpenAPI UI for the two endpoints above |
@@ -421,7 +422,7 @@ sibling project in this repo.
   every `/webhook/flow*` route accepts/returns plain JSON and skips signature verification,
   proven on both the bare v1 path and `/webhook/flow/v2` (not accidentally v1-only).
 - `TriggerControllerTest` (4 tests) — the single-route `POST /api/flows/trigger` consolidation:
-  an omitted `flowCode` still defaults to `v1`'s own missing-config check, an explicit `flowCode`
+  an omitted `flowCode` still defaults to `v2`'s own missing-config check, an explicit `flowCode`
   routes to that flow's own env var, and an unrecognized `flowCode` is a 400, not a 500. Exercises
   only the config-validation branch (no real Meta/network call), since WA_PHONE_NUMBER_ID/
   WA_ACCESS_TOKEN are blank in the test environment and short-circuit before any HTTP call.

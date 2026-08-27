@@ -17,9 +17,10 @@ import org.springframework.web.client.RestClientResponseException;
 
 /**
  * POST /api/flows/trigger - the single endpoint for sending ANY registered flow. Which one is
- * picked is driven entirely by the request body's {@code flowCode} (defaults to {@code "v1"}
- * when omitted, so any existing caller that never sends it keeps working unchanged) - never by
- * the URL, so triggering a new flow (v3, v4, ...) needs no new route here, only a new
+ * picked is driven entirely by the request body's {@code flowCode} (defaults to {@code "v2"}
+ * when omitted - v2 is the only Flow object actually deployed on this WABA account; flip this
+ * back to {@code "v1"} only if v1 is ever deployed as a real, separate Flow object alongside it)
+ * - never by the URL, so triggering a new flow (v3, v4, ...) needs no new route here, only a new
  * {@link FlowRegistry} entry. This mirrors {@link
  * com.hdfc.whatsapp_flow_engine_service.flowapi.WhatsAppFlowController}'s bare {@code
  * /webhook/flow} - see that class's javadoc for why the data-endpoint side can be a single URL
@@ -31,7 +32,7 @@ import org.springframework.web.client.RestClientResponseException;
 @Slf4j
 public class TriggerController {
 
-	private static final String DEFAULT_FLOW_CODE = "v1";
+	private static final String DEFAULT_FLOW_CODE = "v2";
 
 	private final FlowMessageSenderService flowMessageSenderService;
 	private final WhatsAppProperties whatsAppProperties;

@@ -15,8 +15,8 @@ import org.springframework.test.web.servlet.MockMvc;
 /**
  * Covers {@code POST /api/flows/trigger}'s consolidation into a single route for every
  * flow_code (replacing the old {@code /trigger} + {@code /trigger/{flowCode}} pair) - which flow
- * gets sent is driven entirely by the request body's {@code flowCode}, defaulting to {@code "v1"}
- * when omitted so existing callers that never sent it keep working unchanged.
+ * gets sent is driven entirely by the request body's {@code flowCode}, defaulting to {@code "v2"}
+ * when omitted - v2 is the only Flow object actually deployed on this WABA account.
  *
  * <p>None of these reach WhatsAppClient's real HTTP call: WA_PHONE_NUMBER_ID/WA_ACCESS_TOKEN are
  * blank in the test environment (nothing sets them), so {@code TriggerController}'s own
@@ -32,13 +32,12 @@ class TriggerControllerTest {
 	private MockMvc mockMvc;
 
 	@Test
-	void omittingFlowCodeDefaultsToV1() throws Exception {
+	void omittingFlowCodeDefaultsToV2() throws Exception {
 		mockMvc.perform(post("/api/flows/trigger")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"to\":\"919999999999\"}"))
 				.andExpect(status().isBadRequest())
-				.andExpect(content().string(org.hamcrest.Matchers.containsString("WA_FLOW_ID")))
-				.andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("WA_FLOW_ID_V2"))));
+				.andExpect(jsonPath("$.missing").value(org.hamcrest.Matchers.hasItem("WA_FLOW_ID_V2")));
 	}
 
 	@Test

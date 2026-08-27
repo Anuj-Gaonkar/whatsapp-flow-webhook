@@ -278,7 +278,8 @@ Tables and schema are created automatically on startup (`ddl-auto: update` +
   → add its `WA_FLOW_ID_Vn`/`WA_FLOW_MODE_Vn` env vars → add its seed nodes/transitions in
   `FlowSeeder`. No new controller or engine code.
 - **Trigger any flow**: `POST /api/flows/trigger` with `{"to": "<E.164>", "flowCode": "v2"}`
-  (`flowCode` optional, defaults to `v1`).
+  (`flowCode` optional, defaults to `v2` — the only Flow object actually deployed on this WABA
+  account today).
 - **Point every Flow at one shared webhook**: set every Flow's `endpoint_uri` in WhatsApp Manager
   to the same bare `.../webhook/flow` — safe once you're only testing via real trigger calls, not
   WhatsApp Manager's Preview button (see §3.3).
