@@ -18,6 +18,10 @@ needs one new `FlowRegistry` entry, not new controller code — see
 [One webhook route serving many flows](#one-webhook-route-serving-many-flows) (proven for real by
 v3, added after that generalization with zero new controller code).
 
+**See `ARCHITECTURE.md`** for the full request/response lifecycle of one Flow instance end to
+end, the `flow_token`/`flow_id` mental model, and how v1/v2/v3 coexist in one codebase — this
+README is organized by topic/feature, that doc is organized by "what happens, in what order."
+
 ## Overview
 
 ```
